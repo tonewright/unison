@@ -314,3 +314,136 @@ fn rest_fit_follows_deep_unmatched_links_and_rejects_bad_evidence() {
         Err(Error::SourceHead(0))
     ));
 }
+
+#[test]
+fn shared_mass_and_aliases_build_structural_drivers() {
+    use unison::chains::Role::Body;
+    let s = named(
+        &["左腕", "左ひじ", "左手捩１", "helper", "左手首"],
+        &[O, X, [1.25, 0., 0.], [1.75, 0., 0.], [2., 0., 0.]],
+    );
+    let matched = [Some(0), Some(1), None, None, Some(2)];
+    let drivers = bindings(&s, &matched, &[Body(0); 5], |_, j| {
+        Some(if j == 1 { 3. } else { 1. })
+    })
+    .unwrap();
+    assert_eq!(
+        drivers,
+        [
+            Match(0),
+            Match(1),
+            Twist { below: 4 },
+            Helper {
+                below: 4,
+                share: 0.25
+            },
+            Match(2)
+        ]
+    );
+    let found = limbs(&s, &drivers).unwrap();
+    assert_eq!(
+        found,
+        [Limb {
+            root: 0,
+            middle: 1,
+            end: 4
+        }]
+    );
+    Plan::new(&s, &line(3), &drivers, &found).unwrap();
+    assert!(matches!(
+        bindings(&s, &matched, &[Body(0); 5], |_, _| None),
+        Err(Error::Shared(2, 1))
+    ));
+    let fork = rig(&[(None, O), (Some(0), X), (Some(1), Y), (Some(1), Z)]);
+    assert_eq!(
+        bindings(
+            &fork,
+            &[Some(0), None, Some(1), Some(2)],
+            &[Body(0); 4],
+            |_, _| Some(1.)
+        ),
+        Err(Error::AmbiguousHelper(1))
+    );
+}
+
+fn strand(s: &Skeleton) -> unison::chains::Chains<'_> {
+    use unison::chains::*;
+    let mut rows = vec![
+        Evidence {
+            role: Role::Strand(Kind::Hair),
+            mass: 1.,
+            shared: 0.
+        };
+        s.bones().len()
+    ];
+    rows[0].role = Role::Body(0);
+    Chains::analyze(
+        s,
+        &rows,
+        Limits {
+            min_mass: 0.,
+            max_shared: 0.5,
+            fork_mass: 0.,
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn bend_reference_follows_the_mapped_parent_across_skipped_target_bones() {
+    use unison::chains::{Mapping, Mode};
+    let a = rig(&[(None, O), (Some(0), X), (Some(1), [1., 0., -2.])]);
+    let b = rig(&[
+        (None, O),
+        (Some(0), X),
+        (Some(1), [1., 0., -1.]),
+        (Some(2), [1., 0., -2.]),
+    ]);
+    let src = strand(&a);
+    let mut proposals = src.suggest(&strand(&b), Mode::Declared).unwrap();
+    let drivers = [Match(0), Ride, Ride];
+    let mapped = follow(&src, &b, &drivers, &proposals, |_| Some(Z), None).unwrap();
+    assert_eq!(
+        mapped[1],
+        Chain {
+            target: 1,
+            reference: 0,
+            axis: Z
+        }
+    );
+    assert_eq!(
+        mapped[2],
+        Chain {
+            target: 3,
+            reference: 1,
+            axis: Z
+        }
+    );
+    let p = Plan::new(&a, &b, &mapped, &[]).unwrap();
+    let out = p.pose(&[ID, ID, None, Some(rotate(Y, 0.5))]).unwrap();
+    near(mat_vec(&out[2].m, X), rotate(Y, 0.5).apply(X));
+    assert_eq!(
+        follow(&src, &b, &drivers, &proposals, |_| None, None),
+        Err(Error::Binding(1))
+    );
+    if let Ok(Mapping::Swing { joints, .. }) = &mut proposals[0].mapping {
+        joints[1].source = 1;
+    }
+    assert_eq!(
+        follow(&src, &b, &drivers, &proposals, |_| Some(Z), None),
+        Err(Error::Chain(1))
+    );
+    let body = line(1);
+    let orphan = src.suggest(&strand(&body), Mode::Declared).unwrap();
+    let hanging = follow(&src, &body, &drivers, &orphan, |_| None, Some(1e-4)).unwrap();
+    assert_eq!(
+        hanging,
+        [
+            Match(0),
+            Hang {
+                down: [0., 0., -1.]
+            },
+            Ride
+        ]
+    );
+}

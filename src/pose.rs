@@ -12,7 +12,9 @@ use contour_math::{
     norm, scale, slerp, sub, swing, to_matrix, twist, unit,
 };
 use std::fmt;
+mod bind;
 mod reach;
+pub use bind::{bindings, follow, limbs};
 mod rest;
 use reach::Goal;
 pub use reach::{Limb, ReachStatus};
@@ -41,6 +43,14 @@ pub enum Error {
     Geometry(usize),
     /// Two source joints compete for a unique fitting landmark.
     Landmark(usize, usize),
+    /// Two or more equally near structural descendants of this helper.
+    AmbiguousHelper(usize),
+    /// Missing or invalid shared mass for this pair of source rows.
+    Shared(usize, usize),
+    /// Incomplete, conflicting or unresolved chain proposal at this source root.
+    Chain(usize),
+    /// Invalid minimum displacement for hanging strands.
+    InvalidLimit,
 }
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
