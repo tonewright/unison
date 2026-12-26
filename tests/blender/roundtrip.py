@@ -12,8 +12,8 @@ from mathutils import Matrix, Quaternion
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
 from fixture import (
-    BAKE_TIMES, ELBOW_PEAK, FRAMES, HOLDOUT, RIGS, SCALE_MODES, TIMES,
-    build, continuous, evaluate, reach_margin, refinement, vertices,
+    BAKE_TIMES, ELBOW_PEAK, FRAMES, HOLDOUT, RIGS, SCALE_MODES, TIMES, WHOLE,
+    bend_channels, build, continuous, evaluate, reach_margin, refinement, vertices,
 )
 
 STAGE, FOLDER = sys.argv[sys.argv.index("--") + 1:]
@@ -29,7 +29,7 @@ def numbers(m):
 def export_rig(name):
     """Export rest frames and shared vertex mass in stable per-rig order."""
     bones = list(bpy.data.objects[name].data.bones)
-    if name != "Target":
+    if name in RIGS[1:]:
         bones.reverse()  # Exercise parents after children.
     mesh = bpy.data.objects[name + " skin"]
     ids = {b.name: i for i, b in enumerate(bones)}
@@ -87,7 +87,7 @@ def export_inheritance(rig):
 def capture():
     target = build()
     export_inheritance(bpy.data.objects["Direct"])
-    for name in RIGS:
+    for name in (*RIGS, "Fork", "Follow"):
         export_rig(name)
     # Partial rotation constraints on a sheared object can produce real
     # shear in pose space. Retain one such frame as a negative control.
@@ -95,6 +95,7 @@ def capture():
     target.parent.scale = (1.1,) * 3
     target.scale = (0.9,) * 3
     write_motion(target, "motion.tsv", TIMES, refine=True)
+    write_motion(bpy.data.objects["Fork"], "fork-motion.tsv", TIMES)
     evaluate(FRAMES[0])
     bpy.ops.wm.save_as_mainfile(filepath=str(DIR / "input.blend"))
 
@@ -176,7 +177,7 @@ def bake_action(rig, deltas):
     bag = strip.channelbag(slot, ensure=True)
     linear = bpy.types.Keyframe.bl_rna.properties["interpolation"].enum_items["LINEAR"].value
     times = list(deltas)
-    anchors = [i for i, t in enumerate(times) if t in FRAMES]
+    anchors = [i for i, t in enumerate(times) if t in WHOLE]
     total = 0
     for pb in rig.pose.bones:
         pb.rotation_mode = "QUATERNION"
@@ -196,11 +197,13 @@ def bake_action(rig, deltas):
     animation = rig.animation_data_create()
     animation.action = action
     animation.action_slot = slot
+    if rig.name in RIGS:
+        bend_channels(rig)
 
 
 def bake():
     bpy.ops.wm.open_mainfile(filepath=str(DIR / "input.blend"), load_ui=False)
-    for name in RIGS[1:]:
+    for name in (*RIGS[1:], "Follow"):
         bake_action(bpy.data.objects[name], read_delta(name, baking=True))
     bpy.context.scene.frame_set(17)
     for area in bpy.context.screen.areas:
@@ -211,7 +214,7 @@ def bake():
             view.overlay.show_relationship_lines = False
             view.region_3d.view_perspective = "ORTHO"
             view.region_3d.view_rotation = Quaternion((1, 0, 0), math.pi / 2)
-            view.region_3d.view_location = (0, 0, 0.96)
+            view.region_3d.view_location = (0, 0, 0.5)
             view.region_3d.view_distance = 6.4
     bpy.ops.wm.save_as_mainfile(filepath=str(DIR / "Unison.blend"))
 
@@ -221,7 +224,7 @@ def check():
     from verify import verify
 
     bpy.ops.wm.open_mainfile(filepath=str(DIR / "Unison.blend"), load_ui=False)
-    verify({name: read_delta(name) for name in RIGS[1:]})
+    verify({name: read_delta(name) for name in RIGS[1:]}, read_delta("Follow"))
 
 
 if not bpy.app.background or not __debug__:

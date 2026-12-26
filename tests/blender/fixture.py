@@ -6,7 +6,8 @@ from bisect import bisect_left
 import bpy
 from mathutils import Quaternion, Vector
 
-FRAMES = range(1, 98)
+FRAMES = range(1, 482)
+WHOLE = frozenset(FRAMES)
 # Exact dyadic sample times survive Blender's single-precision curve storage.
 SAMPLES_PER_FRAME = 8
 TIMES = tuple(
@@ -15,6 +16,9 @@ TIMES = tuple(
 )
 BAKE_TIMES = TIMES[::2]
 HOLDOUT = frozenset(TIMES[1::2])
+BEND = "head"
+SEGMENTS = 4
+RING_SIZE = 8
 SHORT_UPPER = 0.27
 SHORT_LOWER = 0.24
 TRANSITION_TICK = 1 / 8192
@@ -152,7 +156,7 @@ def armature(index, name):
         if parent:
             bone.parent = data.edit_bones[parent]
         # Distinct bone rolls force proper rest-to-now conversion.
-        bone.roll = 0.0 if target else 0.27 * (len(data.edit_bones) % 4 - 2)
+        bone.roll = 0.0 if target or key == BEND else 0.27 * (len(data.edit_bones) % 4 - 2)
 
     add("hips", (0, 0, 0.96), (0, 0, 1.28))
     add("chest", (0, 0, 1.28), (0, 0, 1.54), "hips")
@@ -188,6 +192,8 @@ def armature(index, name):
         parent = key
     bpy.ops.object.mode_set(mode="OBJECT")
     rig.select_set(False)
+    data.bones[BEND].bbone_segments = SEGMENTS
+    data.bones[BEND].bbone_mapping_mode = "STRAIGHT"
     if name in ("Reach", "Short"):
         for key, mode in SCALE_MODES.items():
             data.bones[key].inherit_scale = mode
@@ -195,6 +201,32 @@ def armature(index, name):
         data.bones["hips"].use_local_location = False
     place(rig, index)
     return rig
+
+
+def bend_channels(rig):
+    """Author identical local B-Bone controls on each rig's matching head."""
+    pb = rig.pose.bones[BEND]
+    for frame in FRAMES[::8]:
+        phase = math.tau * (frame - 1) / 48
+        pb.bbone_curveinx = 0.055 * math.sin(phase)
+        pb.bbone_curveoutz = 0.04 * math.sin(2 * phase)
+        pb.bbone_rollout = 0.52 * math.sin(phase)
+        for key in ("bbone_curveinx", "bbone_curveoutz", "bbone_rollout"):
+            pb.keyframe_insert(key, frame=frame)
+
+
+def ring_weights(bone, ring):
+    """Exercise one through four real influences, plus B-Bone segment blending."""
+    if ring or not bone.parent:
+        return [(bone.name, 1.0)]
+    base = bone.name.partition(".")[0]
+    if base in ("wrist", "ankle"):
+        weights = (0.5, 0.25, 0.1875, 0.0625)
+    elif base in ("elbow", "knee", BEND):
+        weights = (0.625, 0.25, 0.125)
+    else:
+        weights = (0.75, 0.25)
+    return [(b.name, w) for b, w in zip([bone, *bone.parent_recursive], weights)]
 
 
 def skin(rig, color):
@@ -209,20 +241,24 @@ def skin(rig, color):
         length = bone.length
         if any("twist" in child.name for child in bone.children):
             length *= 0.5
-        for ring in range(2):
-            for i in range(8):
-                r = radius * (1.0 if ring == 0 else 0.76)
-                u = math.tau * i / 8
-                coords.append(bone.matrix_local @ Vector((r * math.cos(u), ring * length, r * math.sin(u))))
-                if bone.parent and ring == 0:
-                    weights.append([(bone.name, 0.75), (bone.parent.name, 0.25)])
-                else:
-                    weights.append([(bone.name, 1.0)])
-                a, b = start + i, start + (i + 1) % 8
+        # Include every B-Bone joint and every interior segment midpoint.
+        steps = SEGMENTS * 2 if bone.name == BEND else 1
+        for ring in range(steps + 1):
+            fraction = ring / steps
+            row = ring_weights(bone, ring)
+            for i in range(RING_SIZE):
+                r = radius * (1.0 - 0.24 * fraction)
+                u = math.tau * i / RING_SIZE
+                local = Vector((r * math.cos(u), fraction * length, r * math.sin(u)))
+                coords.append(bone.matrix_local @ local)
+                weights.append(row)
                 if ring:
-                    faces.append((a, a + 8, b + 8, b))
-        faces.append(tuple(range(start, start + 8)))
-        faces.append(tuple(reversed(range(start + 8, start + 16))))
+                    prev = start + (ring - 1) * RING_SIZE
+                    a, b = prev + i, prev + (i + 1) % RING_SIZE
+                    faces.append((a, a + RING_SIZE, b + RING_SIZE, b))
+        end = start + steps * RING_SIZE
+        faces.append(tuple(range(start, start + RING_SIZE)))
+        faces.append(tuple(reversed(range(end, end + RING_SIZE))))
     data = bpy.data.meshes.new(rig.name + " skin")
     data.from_pydata(coords, [], faces)
     data.update()
@@ -326,6 +362,61 @@ def vertices(mesh):
         yield [(mesh.vertex_groups[g.group].name, g.weight) for g in v.groups]
 
 
+def fork():
+    """Two Blender IK chains share a rotating stem. Only Fork has constraints."""
+    data = bpy.data.armatures.new("Fork")
+    rig = bpy.data.objects.new("Fork", data)
+    bpy.context.collection.objects.link(rig)
+    rig.location = (-1.0, 0, -1.05)
+    rig.show_in_front = rig.show_name = True
+    data.display_type = "STICK"
+    bpy.context.view_layer.objects.active = rig
+    rig.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    stem = data.edit_bones.new("stem")
+    stem.head, stem.tail = (0, 0, 0), (0, 0, 0.4)
+    for side, sign in (("L", 1), ("R", -1)):
+        branch = data.edit_bones.new("branch." + side)
+        branch.head, branch.tail = stem.tail, (0.32 * sign, 0, 0.54)
+        branch.parent = stem
+        branch.use_connect = True
+        tip = data.edit_bones.new("tip." + side)
+        tip.head, tip.tail = branch.tail, (0.40 * sign, 0, 0.64)
+        tip.parent = branch
+        tip.use_connect = True
+    bpy.ops.object.mode_set(mode="OBJECT")
+    rig.select_set(False)
+    receiver = rig.copy()
+    receiver.name = "Follow"
+    receiver.location.x = 1.0
+    bpy.context.collection.objects.link(receiver)
+    skin(rig, COLORS[0])
+    skin(receiver, COLORS[1])
+
+    for side, sign in (("L", 1), ("R", -1)):
+        goal = empty("Fork goal." + side)
+        for t in FRAMES[::8]:
+            u = math.tau * (t - 1) / 64 + sign
+            goal.location = rig.location + Vector((0.32 * sign + 0.08 * math.sin(u), 0,
+                                                   0.54 + 0.09 * math.cos(u)))
+            goal.keyframe_insert("location", frame=t)
+        ik = rig.pose.bones["branch." + side].constraints.new("IK")
+        ik.target = goal
+        ik.chain_count = 2
+        ik.use_stretch = False
+
+    # Prove both constraints affect the shared joint before exporting.
+    def stem_tip():
+        return rig.evaluated_get(evaluate(9)).pose.bones["stem"].tail.copy()
+
+    both = stem_tip()
+    for side in ("L", "R"):
+        ik = rig.pose.bones["branch." + side].constraints[0]
+        ik.mute = True
+        assert (stem_tip() - both).length > 0.01, side
+        ik.mute = False
+
+
 def build():
     """Create the complete synthetic scene from factory settings."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -335,7 +426,9 @@ def build():
     scene.timeline_markers.new("Full turn and scale", frame=49)
     for index, name in enumerate(RIGS):
         skin(armature(index, name), COLORS[index])
+    fork()
     target = bpy.data.objects["Target"]
     animate(target)
+    bend_channels(target)
     constrain(target)
     return target

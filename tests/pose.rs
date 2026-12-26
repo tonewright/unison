@@ -725,3 +725,35 @@ fn disjoint_reaches_can_alternate_corrections_without_stale_bends() {
         assert_eq!(work.reaches(), [ReachStatus::Reached; 2]);
     }
 }
+
+#[test]
+fn shared_and_nested_reach_roots_are_rejected_in_either_order() {
+    let fork = rig(&[
+        (None, O),
+        (Some(0), X),
+        (Some(1), [2., 0., 0.]),
+        (Some(0), Y),
+        (Some(3), [0., 2., 0.]),
+    ]);
+    let links = [Match(0), Match(1), Match(2), Match(3), Match(4)];
+    let branch = Limb {
+        root: 0,
+        middle: 3,
+        end: 4,
+    };
+    let chain = line(5);
+    for (s, other, reversed_error) in [(&fork, branch, 1), (&chain, Limb { root: 2, ..branch }, 0)]
+    {
+        for limb in [ARM, other] {
+            Plan::new(s, s, &links, &[limb]).unwrap();
+        }
+        // A duplicate root implicates the second goal. A nested root
+        // implicates the descendant, even when it appears first.
+        for (pair, index) in [([ARM, other], 1), ([other, ARM], reversed_error)] {
+            assert_eq!(
+                Plan::new(s, s, &links, &pair).unwrap_err(),
+                Error::Limb(index)
+            );
+        }
+    }
+}

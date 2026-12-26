@@ -3,7 +3,7 @@
 import bpy
 import numpy as np
 
-from fixture import vertices
+from fixture import BEND, SEGMENTS, vertices
 
 
 def positions(mesh):
@@ -38,12 +38,24 @@ class Skin:
         self.linear, self.volume = (other, mesh) if volume else (mesh, other)
         assert mesh.matrix_local.translation.length > 0.1
         self.bind = positions(mesh) @ np.asarray(mesh.matrix_local).T
-        self.groups = tuple(g.name for g in mesh.vertex_groups)
-        indices = {name: i for i, name in enumerate(self.groups)}
-        weights = np.zeros((len(self.bind), len(self.groups)))
+        self.groups = tuple(g.name for g in mesh.vertex_groups if g.name != BEND)
+        indices = {name: i for i, name in enumerate((*self.groups, BEND))}
+        weights = np.zeros((len(self.bind), len(indices)))
         for i, row in enumerate(vertices(mesh)):
             for name, weight in row:
                 weights[i, indices[name]] = weight
+        assert np.allclose(weights.sum(axis=1), 1.0)
+        assert set(np.count_nonzero(weights, axis=1)) == {1, 2, 3, 4}
+        bone = mesh.parent.data.bones[BEND]
+        assert bone.bbone_segments == SEGMENTS and bone.bbone_mapping_mode == "STRAIGHT"
+        self.rest = bone.matrix_local.copy()
+        self.inverse = self.rest.inverted()
+        local = self.bind @ np.asarray(self.inverse).T
+        along = np.clip(local[:, 1] / bone.length * SEGMENTS, 0, SEGMENTS)
+        factors = np.maximum(0, 1 - abs(along[:, None] - np.arange(SEGMENTS + 1)))
+        # Suppress float noise at joint boundaries on the synthetic rings.
+        factors = np.round(factors, 5)
+        weights = np.column_stack((weights[:, :-1], weights[:, -1:] * factors))
         assert np.allclose(weights.sum(axis=1), 1.0)
         # All eight vertices on each ring share a blend.
         self.weights, ids = np.unique(weights, axis=0, return_inverse=True)
@@ -53,15 +65,15 @@ class Skin:
         assert self.mixed.any() and not self.mixed.all()
         self.max_separation = 0.0
 
-    def nonlinear(self, row, deltas):
+    def nonlinear(self, matrices, deltas):
         """All fixture bones share one positive scale in armature space."""
-        real = np.array([row[key].to_quaternion() for key in self.groups])
+        real = np.array([m.to_quaternion() for m in matrices])
         dual = dual_part(real, deltas[:, :3, 3])
         scales = np.linalg.norm(deltas[:, :3, :3], axis=1)
         assert np.ptp(scales) < 1e-6
 
         # A quaternion and its negative encode the same turn. Align the
-        # two influences before normalizing their weighted sum.
+        # influences before normalizing their weighted sum.
         signed = np.where(real[self.reference] @ real.T < 0, -self.weights, self.weights)
         q = signed @ real
         length = np.linalg.norm(q, axis=1, keepdims=True)
@@ -73,11 +85,17 @@ class Skin:
         rotated = v + 2 * np.cross(axis, np.cross(axis, v) + w * v)
         return np.column_stack((rotated + offset[self.ids], self.bind[:, 3]))
 
-    def check(self, errors, graph, world, row):
-        deltas = np.array([row[key] for key in self.groups])
+    def check(self, errors, graph, world, row, bend):
+        matrices = [row[key] for key in self.groups]
+        posed = row[BEND] @ self.rest
+        for i in range(SEGMENTS + 1):
+            segment = bend.bbone_segment_matrix(i, rest=False)
+            rest = bend.bbone_segment_matrix(i, rest=True)
+            matrices.append(posed @ segment @ rest.inverted() @ self.inverse)
+        deltas = np.array(matrices)
         blended = (self.weights @ deltas.reshape(-1, 16)).reshape(-1, 4, 4)
         linear = (blended[self.ids] @ self.bind[..., None]).squeeze(-1)
-        volume = self.nonlinear(row, deltas)
+        volume = self.nonlinear(matrices, deltas)
         measured = []
         to_world = np.asarray(world).T
         for label, obj, posed in (("linear", self.linear, linear), ("volume", self.volume, volume)):

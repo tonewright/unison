@@ -104,6 +104,13 @@ goals need correction. Overlapping reach subtrees are rejected. Inspect
 `Workspace::reaches()` after success for reached, clamped, missing or
 degenerate goals.
 
+For chains that share a root or have nested roots, let the host solve
+coupled constraints first. Pass the evaluated deltas to a plan without
+those reaches. The Blender fixture exercises this with two branches on a
+shared stem. This transfers the solved motion to an identical rig. A rig
+with different proportions may still need a coupled solver to preserve
+both contacts.
+
 By default the first pass must already satisfy both positions exactly to
 skip a correction. For single-precision input, try
 `plan.with_reach_tolerance(1e-5)?`. The middle and end must both be within

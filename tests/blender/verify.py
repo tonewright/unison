@@ -6,7 +6,7 @@ from collections import Counter
 import bpy
 
 from fixture import (
-    ELBOW_PEAK, FRAMES, HOLDOUT, ORIGINAL, SCALE_MODES, SHORT_LOWER, SHORT_UPPER, TIMES,
+    BEND, ELBOW_PEAK, FRAMES, HOLDOUT, ORIGINAL, SCALE_MODES, SHORT_LOWER, SHORT_UPPER, TIMES, WHOLE,
     evaluate, reach_margin,
 )
 from skinning import Skin
@@ -114,7 +114,7 @@ def check_solution(errors, rig, row, target, turns):
                 errors.record("short wrist m", (goal - wrist).length, key)
 
 
-def check_playback(errors, rig, row, previous, graph, bound):
+def check_playback(errors, rig, row, previous, graph, bound, bend):
     """Compare Blender playback to Rust in armature space and after world placement."""
     world = rig.matrix_world
     x, y, _ = world.to_3x3().col
@@ -129,7 +129,7 @@ def check_playback(errors, rig, row, previous, graph, bound):
         delta = pb.matrix @ pb.bone.matrix_local.inverted()
         errors.compare("baked matrix", delta, row[key], key)
         errors.record("joint m", (pb.head - row[key] @ pb.bone.head_local).length, key)
-    bound.check(errors, graph, world, row)
+    bound.check(errors, graph, world, row, bend)
 
 
 def check_inheritance(graph, size):
@@ -150,24 +150,41 @@ def check_inheritance(graph, size):
             assert abs(q.dot(direct["elbow.R"].rotation_quaternion)) < 0.95
 
 
-def check_curves(rig):
+def check_curves(rig, extra=0):
     """Check persisted key times independently of how the action was built."""
     animation = rig.animation_data
     strip = animation.action.layers[0].strips[0]
     curves = strip.channelbag(animation.action_slot).fcurves
-    assert len(curves) == 10 * len(rig.pose.bones)
+    assert len(curves) == 10 * len(rig.pose.bones) + extra
     times = {key.co.x for curve in curves for key in curve.keyframe_points}
     assert HOLDOUT.isdisjoint(times)
     assert any(not t.is_integer() for t in times)
 
 
-def verify(predictions):
+def check_fork(graph, solved, playback, row):
+    """Compare the live coupled solution to the Rust solve and the baked copy."""
+    fork = bpy.data.objects["Fork"].evaluated_get(graph)
+    follow = bpy.data.objects["Follow"].evaluated_get(graph)
+    for pb in fork.pose.bones:
+        copy = follow.pose.bones[pb.name]
+        assert not copy.constraints
+        if pb.name.startswith("branch."):
+            ik = pb.constraints[0]
+            assert ik.type == "IK" and ik.is_valid and not ik.mute and ik.chain_count == 2
+        expected = row[pb.name] @ pb.bone.matrix_local
+        solved.compare("shared stem solution", expected, pb.matrix, pb.name)
+        playback.compare("shared stem action", copy.matrix, expected, pb.name)
+
+
+def verify(predictions, follow):
     """Scrub backwards to exercise independent re-evaluation after loading."""
     times = sorted(predictions["Direct"])
     assert len(times) > len(TIMES)
+    assert sorted(follow) == list(TIMES)
+    check_curves(bpy.data.objects["Follow"])
     for name, result in predictions.items():
         assert sorted(result) == times
-        check_curves(bpy.data.objects[name])
+        check_curves(bpy.data.objects[name], extra=3)
     solved, baked, refined, held = Errors(), Errors(), Errors(), Errors()
     bound = {n: Skin(bpy.data.objects[n + " skin"]) for n in predictions}
     previous = {n: {} for n in predictions}
@@ -183,8 +200,11 @@ def verify(predictions):
             assert turns["hips"].col[0].length > 1.05
             check_inheritance(graph, turns["hips"].col[0].length)
         playback = held if t in HOLDOUT else refined
-        if t in FRAMES:
+        if t in WHOLE:
             playback = baked
+        if t in follow:
+            solved.sample = playback.sample = (t, "Follow")
+            check_fork(graph, solved, playback, follow[t])
         for name, result in predictions.items():
             rig = bpy.data.objects[name].evaluated_get(graph)
             solved.sample = playback.sample = (t, name)
@@ -200,12 +220,13 @@ def verify(predictions):
                 for key, delta in result[t].items():
                     solved.compare("IK versus direct", delta, predictions["Direct"][t][key], key)
             check_solution(solved, rig, result[t], target, turns)
-            check_playback(playback, rig, result[t], previous[name], graph, bound[name])
+            check_playback(playback, rig, result[t], previous[name], graph, bound[name], target.pose.bones[BEND])
 
     for name, skin in bound.items():
         print(f"{name}: peak linear/volume separation {skin.max_separation * 1000:.3f} mm")
         assert skin.max_separation > 0.001, name
     solved.report("solved")
+    assert solved.count["shared stem solution"] == len(follow) * 5
     assert solved.count["IK versus direct"] == len(times) * 19
     assert solved.count["half twist"] == len(times) * 4
     assert solved.count["strand bend"] == len(times) * 3
@@ -217,7 +238,8 @@ def verify(predictions):
     ):
         stats.report(label)
         assert stats.count["baked matrix"] == count * len(predictions) * 19
-        assert stats.count["linear skin m"] == stats.count["volume skin m"] == stats.count["baked matrix"] * 16
+        assert stats.count["linear skin m"] == stats.count["volume skin m"] == count * sum(len(s.bind) for s in bound.values())
         assert stats.worst["baked matrix"][0] <= matrix_limit
+        assert stats.worst["shared stem action"][0] <= matrix_limit
         for metric in ("linear skin m", "volume skin m", "joint m"):
             assert stats.worst[metric][0] <= position_limit, stats.worst[metric]

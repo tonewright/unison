@@ -14,7 +14,7 @@ use unison::{
     Bone, Rest, Skeleton,
     chains::{Chains, Evidence, Kind, Limits, Mode, Role},
     intake::{Intake, Rules},
-    pose::{self, Binding, Fit, Plan, ReachStatus, Workspace},
+    pose::{self, Binding, Fit, Limb, Plan, ReachStatus, Workspace},
 };
 
 const LIMITS: Limits = Limits {
@@ -196,6 +196,55 @@ fn solve(dir: &Path, rig: &str, intake: &Intake<'_>, frames: &[Sample]) {
     let fixture = fixture(dir, rig);
     let use_ik = rig != "Direct";
     let (plan, transforms) = compile_plan(&fixture, intake, use_ik);
+    replay(
+        dir,
+        rig,
+        &plan,
+        &transforms,
+        frames,
+        if use_ik { LIMB_COUNT } else { 0 },
+    );
+}
+
+/// The Blender IK solver owns this coupled system. Each two-link goal is
+/// valid alone, but asking Unison to correct the shared stem twice is not.
+fn check_overlap(dir: &Path) {
+    let source = fixture(dir, "Follow");
+    let target = fixture(dir, "Fork");
+    assert_eq!(source.skeleton, target.skeleton);
+    let rig = &source.skeleton;
+    let index = |name: &str| {
+        rig.bones()
+            .iter()
+            .position(|b| b.name.as_deref() == Some(name))
+            .unwrap()
+    };
+    let drivers: Vec<_> = (0..rig.bones().len()).map(Binding::Match).collect();
+    let [a, b] = ["L", "R"].map(|side| Limb {
+        root: index("stem"),
+        middle: index(&format!("branch.{side}")),
+        end: index(&format!("tip.{side}")),
+    });
+    for pair in [[a, b], [b, a]] {
+        Plan::new(rig, rig, &drivers, &pair[..1]).unwrap();
+        assert_eq!(
+            Plan::new(rig, rig, &drivers, &pair).unwrap_err(),
+            pose::Error::Limb(1)
+        );
+    }
+    let frames = motion(&dir.join("fork-motion.tsv"), &target);
+    let plan = Plan::new(rig, rig, &drivers, &[]).unwrap();
+    replay(dir, "Follow", &plan, &[Affine::IDENTITY; 5], &frames, 0);
+}
+
+fn replay(
+    dir: &Path,
+    rig: &str,
+    plan: &Plan,
+    transforms: &[Affine],
+    frames: &[Sample],
+    limb_count: usize,
+) {
     let mut work = Workspace::default();
     let mut output = BufWriter::new(fs::File::create(dir.join(format!("{rig}.pose"))).unwrap());
     let mut clamped = 0;
@@ -209,7 +258,7 @@ fn solve(dir: &Path, rig: &str, intake: &Intake<'_>, frames: &[Sample]) {
         elapsed += start.elapsed();
         // Keep the receiver's original TSV order, including reversed parents.
         write!(output, "{time}").unwrap();
-        for (motion, rest) in out.iter().zip(&transforms) {
+        for (motion, rest) in out.iter().zip(transforms) {
             let delta = motion.then_after(rest);
             write!(output, "\t").unwrap();
             for x in delta.m.into_iter().flatten().chain(delta.t) {
@@ -225,10 +274,7 @@ fn solve(dir: &Path, rig: &str, intake: &Intake<'_>, frames: &[Sample]) {
             }
         }
     }
-    assert_eq!(
-        reached + clamped,
-        frames.len() * if use_ik { LIMB_COUNT } else { 0 }
-    );
+    assert_eq!(reached + clamped, frames.len() * limb_count);
     if rig == "Short" {
         assert!(clamped > 0 && reached > 0);
     }
@@ -296,6 +342,7 @@ fn blender_round_trip() {
     println!("Synthetic scene directory {}", dir.display());
     blender(&dir, "capture");
     check_inheritance(&dir);
+    check_overlap(&dir);
     let target = fixture(&dir, "Target");
     let frames = motion(&dir.join("motion.tsv"), &target);
     assert!(frames.windows(2).all(|pair| pair[0].time < pair[1].time));
