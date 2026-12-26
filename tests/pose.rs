@@ -912,3 +912,40 @@ fn coupled_solver_reports_residuals_and_clears_disabled_contacts() {
         Err(Error::Geometry(2))
     );
 }
+
+#[test]
+fn coupled_sparse_pass_keeps_scale_helpers_and_unrelated_branches_fresh() {
+    // The contact root is below a scaled parent. The twist lies between
+    // two structural links. Neither the tip nor the other tree is a pivot.
+    let s = rig(&[
+        (Some(4), [2., 1., 0.]),
+        (None, O),
+        (Some(3), [1.5, 0., 0.]),
+        (Some(5), X),
+        (Some(2), [2., 0., 0.]),
+        (None, O),
+    ]);
+    let links = [
+        Match(0),
+        Match(1),
+        Twist { below: 4 },
+        Match(3),
+        Match(4),
+        Match(5),
+    ];
+    let plan =
+        ContactPlan::new(Plan::new(&s, &s, &links, &[]).unwrap(), 3, &[0], 1e-8, 20).unwrap();
+    let mut work = Workspace::default();
+    for size in [2., 0.7, 1., 1.4] {
+        let mut now = [ID; 6];
+        now[5] = Some(Affine::scaled(size, O));
+        now[1] = shifted([size, 1., 2.]);
+        let goal = [size * 1.6, size * 1.2, 0.];
+        let out = plan.pose_into(&now, &[Some(goal)], &mut work).unwrap();
+        assert_eq!(out[1], now[1].unwrap());
+        near(out[3].apply(X), [size, 0., 0.]);
+        near(out[2].apply([1.5, 0., 0.]), out[3].apply([1.5, 0., 0.]));
+        assert!(norm(sub(out[0].apply([2., 1., 0.]), goal)) <= 1e-8);
+        assert!(work.contacts()[0].unwrap().reached);
+    }
+}

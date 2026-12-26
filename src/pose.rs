@@ -434,6 +434,21 @@ impl Plan {
         now: &[Option<Affine>],
         work: &'w mut Workspace,
     ) -> Result<&'w [Affine], Error> {
+        self.prepare(now, work)?;
+        self.pass(&self.order, now, work, Correction::None)?;
+        // Compilation rejects overlapping subtrees, so each correction
+        // can be applied immediately without touching any other goal.
+        for g in &self.goals {
+            let (status, bend) = g.solve(&self.joint, &work.out, now, self.reach_tolerance)?;
+            work.status.push(status);
+            if let Some((a, b)) = bend {
+                self.pass(&g.subtree, now, work, Correction::Reach(g.limb, a, b))?;
+            }
+        }
+        Ok(&work.out)
+    }
+
+    fn prepare(&self, now: &[Option<Affine>], work: &mut Workspace) -> Result<(), Error> {
         work.status.clear();
         work.contacts.reports.clear();
         work.contacts.iterations = 0;
@@ -450,17 +465,7 @@ impl Plan {
         work.out.resize(n, Affine::IDENTITY);
         work.motion.resize(n, Motion::default());
         work.leans.resize(self.lean_count, (NO_TURN, NO_TURN));
-        self.pass(&self.order, now, work, Correction::None)?;
-        // Compilation rejects overlapping subtrees, so each correction
-        // can be applied immediately without touching any other goal.
-        for g in &self.goals {
-            let (status, bend) = g.solve(&self.joint, &work.out, now, self.reach_tolerance)?;
-            work.status.push(status);
-            if let Some((a, b)) = bend {
-                self.pass(&g.subtree, now, work, Correction::Reach(g.limb, a, b))?;
-            }
-        }
-        Ok(&work.out)
+        Ok(())
     }
 
     fn pass(

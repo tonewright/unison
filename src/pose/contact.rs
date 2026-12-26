@@ -37,7 +37,7 @@ pub struct ContactPlan {
     paths: Vec<Path>,
     slots: Vec<Option<usize>>,
     pivots: usize,
-    subtree: Vec<usize>,
+    initial: Vec<usize>,
     tolerance: f64,
     iterations: usize,
 }
@@ -130,21 +130,26 @@ impl ContactPlan {
         }
         // Keep all sums in source-index order even if callers reorder goals.
         paths.sort_unstable_by_key(|p| p.end);
-        let mut subtree = Vec::new();
+        // Only pivot transforms and their ancestors enter the solve. Include
+        // physical parents between structural matches for helpers and scale.
         seen.fill(false);
-        for &i in &plan.order {
-            seen[i] = i == root || plan.parent[i].is_some_and(|p| seen[p]);
-            if seen[i] {
-                subtree.push(i);
+        let mut initial = Vec::new();
+        for &i in plan.order.iter().rev() {
+            if seen[i] || slots[i].is_some() {
+                initial.push(i);
+                if let Some(parent) = plan.parent[i] {
+                    seen[parent] = true;
+                }
             }
         }
+        initial.reverse();
         Ok(Self {
             plan,
             root,
             paths,
             slots,
             pivots,
-            subtree,
+            initial,
             tolerance,
             iterations,
         })
@@ -162,11 +167,11 @@ impl ContactPlan {
         if goals.len() != self.paths.len() {
             return Err(Error::Length);
         }
-        self.plan.pose_into(now, work)?;
+        self.plan.prepare(now, work)?;
+        self.plan.pass(&self.initial, now, work, Correction::None)?;
         let origin = work.out[self.root].apply(self.plan.joint[self.root]);
         let s = &mut work.contacts;
         s.reports.resize(goals.len(), None);
-        s.iterations = 0;
         s.turns.resize(self.pivots, NO_TURN);
         s.turns.fill(NO_TURN);
         s.trial.resize(self.pivots, NO_TURN);
@@ -192,15 +197,15 @@ impl ContactPlan {
             span = span.max(length);
         }
         let damping = (span * 0.001).max(1e-12).powi(2);
+        let (mut cost, mut worst) = self.measure(
+            origin,
+            goals,
+            &work.out,
+            &s.turns,
+            &mut s.states,
+            &mut s.levers,
+        )?;
         for _ in 0..self.iterations {
-            let (cost, worst) = self.measure(
-                origin,
-                goals,
-                &work.out,
-                &s.turns,
-                &mut s.states,
-                &mut s.levers,
-            )?;
             if worst <= self.tolerance {
                 break;
             }
@@ -220,7 +225,7 @@ impl ContactPlan {
                         s.turns[i]
                     };
                 }
-                let (next, _) = self.measure(
+                let (next, max_error) = self.measure(
                     origin,
                     goals,
                     &work.out,
@@ -230,6 +235,8 @@ impl ContactPlan {
                 )?;
                 if next < cost {
                     std::mem::swap(&mut s.trial, &mut s.turns);
+                    cost = next;
+                    worst = max_error;
                     s.iterations += 1;
                     accepted = true;
                     break;
@@ -240,10 +247,14 @@ impl ContactPlan {
                 break;
             }
         }
-        if s.iterations > 0 {
-            self.plan
-                .pass(&self.subtree, now, work, Correction::Contacts(&self.slots))?;
-        }
+        // Reconstruct every joint once from the accepted rotations. The last
+        // accepted trial already populated the next step's Jacobian and errors.
+        self.plan.pass(
+            &self.plan.order,
+            now,
+            work,
+            Correction::Contacts(&self.slots),
+        )?;
         for path in &self.paths {
             if let Some(goal) = goals[path.input] {
                 let at = work.out[path.end].apply(self.plan.joint[path.end]);

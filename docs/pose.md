@@ -209,3 +209,27 @@ For instance a perfectly straight chain asked to shorten in place
 may need a bent starting pose. Choose an iteration budget and inspect
 all reports before accepting a bake. See the [Blender example](../tests/blender.rs)
 for the shared stem with two additional hinges.
+
+### Animation benchmark
+
+Run `cargo bench --locked --offline --bench animation` for one synthetic
+minute at 60 Hz per size. Each frame changes the matched turns and the
+four contact points. About a quarter of the joints ride a parent. The
+benchmark checks the output address and every residual, and reports
+median, p95 and p99 wall time. Motion generation, host calls, skinning
+and I/O are excluded.
+
+The first pass now evaluates only the pivots and their ancestors. The
+solver reuses the accepted trial's residuals and Jacobian for the next
+step, then reconstructs the complete pose once. Local back-to-back
+measurements over 3,600 frames per size gave these times in microseconds.
+
+| Joints | Four contacts median at `1485d12` | Updated median | Updated p95 | Updated FK median |
+| ---: | ---: | ---: | ---: | ---: |
+| 256 | 24.5 | 19.2 | 20.8 | 15.9 |
+| 1,024 | 84.9 | 68.1 | 80.3 | 64.6 |
+| 4,096 | 331.8 | 254.9 | 285.2 | 250.3 |
+
+These are synthetic workloads with four short paths. Timings vary with
+machine load. Iteration work grows with path lengths, active constraints
+and the difficulty of the requested pose.
