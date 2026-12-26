@@ -10,7 +10,7 @@ license = "GPL-3.0-or-later"
 description = "In-memory skeleton analysis, rig correspondence and pose retargeting"
 
 [dependencies]
-contour-math = { git = "https://github.com/tonewright/contour", rev = "5c1060851b41883cb73b89d4a93c82c1dde4cb13" }
+contour-math = { git = "https://github.com/tonewright/contour", rev = "bd59b3a6f84f0dcda20d31dd82c4e67c1fcaf96c" }
 
 [lints.rust]
 unsafe_code = "forbid"
