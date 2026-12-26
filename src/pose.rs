@@ -14,10 +14,10 @@ use contour_math::{
 use std::fmt;
 mod bind;
 mod lean;
-pub use lean::Span;
 mod reach;
-pub use bind::{bindings, follow, limbs};
 mod rest;
+pub use bind::{bindings, follow, limbs};
+pub use lean::Span;
 use reach::Goal;
 pub use reach::{Limb, ReachStatus};
 pub use rest::{Alignment, Fit, align};
@@ -58,7 +58,31 @@ pub enum Error {
 }
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "pose input or calculation failed ({self:?})")
+        match self {
+            Self::Length => f.write_str("expected one row per joint"),
+            Self::Source(i) => write!(f, "invalid source joint {i}"),
+            Self::Target(i) => write!(f, "invalid target joint {i}"),
+            Self::SourceHead(i) => write!(f, "missing rest head on source joint {i}"),
+            Self::TargetHead(i) => write!(f, "missing rest head on target joint {i}"),
+            Self::Binding(i) => write!(f, "invalid driver for source joint {i}"),
+            Self::Limb(i) => write!(f, "invalid or overlapping reach at limb {i}"),
+            Self::Frame(i) => write!(
+                f,
+                "target joint {i} needs a finite rotation with positive uniform scale and finite translation"
+            ),
+            Self::Geometry(i) => write!(f, "invalid derived geometry at source joint {i}"),
+            Self::Landmark(a, b) => write!(f, "source joints {a} and {b} compete for one landmark"),
+            Self::AmbiguousHelper(i) => write!(f, "multiple equally near matches below helper {i}"),
+            Self::Shared(a, b) => write!(
+                f,
+                "missing or invalid shared mass for source joints {a} and {b}"
+            ),
+            Self::Chain(i) => write!(f, "unresolved or conflicting proposal at source root {i}"),
+            Self::InvalidLimit => {
+                f.write_str("hanging displacement must be finite and nonnegative")
+            }
+            Self::Guide(i) => write!(f, "invalid spans in guide {i}"),
+        }
     }
 }
 impl std::error::Error for Error {}
@@ -76,7 +100,7 @@ pub enum Binding {
     Helper {
         /// Matched source descendant.
         below: usize,
-        /// Interpolation fraction from parent to lower turn, inclusive [0,1].
+        /// Interpolation fraction from parent to lower turn, inclusive `[0, 1]`.
         share: f64,
     },
     /// Take only axial roll, distributed by projected position along the limb.
@@ -103,7 +127,7 @@ pub enum Binding {
     Lean {
         /// Index into the span groups supplied to [Plan::with_guides].
         guide: usize,
-        /// Absolute fraction along the chain, in [0,1].
+        /// Absolute fraction along the chain, in `[0, 1]`.
         along: f64,
         /// Fixed down direction in shared model space.
         down: Vec3,

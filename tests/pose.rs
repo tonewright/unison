@@ -539,3 +539,54 @@ fn weighted_spans_share_one_turn_and_drop_missing_contributions() {
         Err(Error::Guide(0))
     ));
 }
+
+#[test]
+fn three_dimensional_reach_preserves_tip_orientation_and_both_lengths() {
+    let s = line(3);
+    let p = Plan::new(&s, &s, &[Match(0), Match(1), Match(2)], &[ARM]).unwrap();
+    let mut work = Workspace::default();
+    for i in -50..=50 {
+        let goal = [1., 1., f64::from(i) / 50.];
+        let turn = rotate(X, f64::from(i) / 20.);
+        let end = Affine::about(turn.m, [2., 0., 0.], goal);
+        let out = p.pose_into(&[ID, ID, Some(end)], &mut work).unwrap();
+        let elbow = out[1].apply(X);
+        near(out[2].apply([2., 0., 0.]), goal);
+        near(mat_vec(&out[2].m, Y), turn.apply(Y));
+        assert!((norm(elbow) - 1.).abs() < 1e-10);
+        assert!((norm(sub(goal, elbow)) - 1.).abs() < 1e-10);
+        assert_eq!(work.reaches(), [ReachStatus::Reached]);
+    }
+}
+
+#[test]
+fn no_silent_chain_choice_or_unmeasured_roll() {
+    use unison::chains::{Mode, Role};
+    let a = rig(&[(None, O), (Some(0), X), (Some(1), [1., 0., -2.])]);
+    let b = rig(&[
+        (None, O),
+        (Some(0), X),
+        (Some(1), [1., 0., -2.]),
+        (Some(1), [1., 0., -2.]),
+    ]);
+    let src = strand(&a);
+    let choices = src.suggest(&strand(&b), Mode::Declared).unwrap();
+    assert_eq!(
+        follow(
+            &src,
+            &b,
+            &[Match(0), Ride, Ride],
+            &choices,
+            |_| Some(Z),
+            None
+        ),
+        Err(Error::Chain(1))
+    );
+    let body = [Role::Body(0); 3];
+    let source = named(
+        &["forearm.L", "forearm twist 1.L", "hand.L"],
+        &[O, X, [2., 0., 0.]],
+    );
+    let zero = bindings(&source, &[Some(0), None, Some(2)], &body, |_, _| Some(0.)).unwrap();
+    assert_eq!(zero[1], Ride);
+}
