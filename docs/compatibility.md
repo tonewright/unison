@@ -63,6 +63,23 @@ Add optional per-joint mass and shared-weight evidence only once the fixtures
 distinguish a free strand from a helper. Keep simulation and strand authoring
 in their respective consumers.
 
+## Reference checks
+
+A one-off Rust comparison used Overtone's `humanoid::word`, bone-name helpers,
+`matching::counterpart` and `matching::along_limb` at the revision below.
+The harness supplied a simple name lookup and Euclidean vector operations.
+It compared target indices on synthetic inputs. It did not run either host.
+
+| Inputs | Agreement |
+| --- | --- |
+| Every listed tool spelling, both sides where applicable, with a single canonical target and twists mapped to limbs | 164 of 164 |
+| Two numbered segments, an exact head, local hair and cloth labels, a deferred twist and a wrong-side thigh | 7 of 7 |
+| A forearm twist at 89 non-tied positions on each side under four target rotations | 712 of 712 |
+
+[The sweep test](../tests/twist_sweep.rs) retains the geometry and also checks
+the 16 midpoint cases. Unison reports both candidates at those midpoints.
+The reference picks the first minimum. The comparison radius is a test input.
+
 ## Provenance
 
 `src/names.rs` adapts the tool alias rows, side parsing and digit handling from
