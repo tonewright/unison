@@ -642,6 +642,16 @@ fn reach_tolerance_is_relative_opt_in_and_respects_the_pole() {
         // A tiny shortened endpoint can create a visible bend.
         assert!(plan().pose(&noisy).unwrap()[1].apply(X)[1] > 1e-4 * size);
         assert_eq!(tolerant.pose(&noisy).unwrap(), [uniform; 3]);
+
+        // An equally small overshoot gets reported as clamped, even though
+        // the first pose is already within tolerance. Both occur at Blender
+        // subframes on the same pair of equal-length arms.
+        let mut work = Workspace::default();
+        let beyond = [scale, scale, offset([1e-7, 1e-7, 0.])];
+        let out = tolerant.pose_into(&beyond, &mut work).unwrap();
+        assert_eq!(out, [uniform; 3]);
+        assert_eq!(work.reaches(), [ReachStatus::Clamped]);
+
         // A real goal still has to be solved at any scale.
         let goal = [scale, scale, offset([-1., 1., 0.])];
         near(

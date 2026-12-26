@@ -3,7 +3,13 @@
 //! Only the test reads and writes fixtures. The library stays in memory.
 
 use contour_math::{Affine, Vec3, column};
-use std::{env, fmt::Write as _, fs, path::Path, process::Command, time::Instant};
+use std::{
+    env, fs,
+    io::{BufWriter, Write},
+    path::Path,
+    process::Command,
+    time::Instant,
+};
 use unison::{
     Bone, Rest, Skeleton,
     chains::{Chains, Evidence, Kind, Limits, Mode, Role},
@@ -16,6 +22,7 @@ const LIMITS: Limits = Limits {
     fork_mass: 1e-6,
     max_shared: 0.5,
 };
+const LIMB_COUNT: usize = 4;
 const RECEIVERS: [&str; 3] = ["Direct", "Reach", "Short"];
 
 fn blender(dir: &Path, stage: &str) {
@@ -116,25 +123,34 @@ fn fixture(dir: &Path, rig: &str) -> Fixture {
     }
 }
 
-fn motion(dir: &Path, target: &Fixture) -> Vec<Vec<Option<Affine>>> {
-    let input = fs::read_to_string(dir.join("motion.tsv")).unwrap();
+/// Keep sample time independent of the order or density of animation keys.
+struct Sample {
+    time: f64,
+    deltas: Vec<Option<Affine>>,
+}
+
+fn motion(path: &Path, target: &Fixture) -> Vec<Sample> {
+    let input = fs::read_to_string(path).unwrap();
     let inverse: Vec<_> = target.rest.iter().map(|m| m.inverse().unwrap()).collect();
     input
         .lines()
         .map(|line| {
-            let frames: Vec<_> = line.split('\t').map(read_matrix).collect();
-            assert_eq!(frames.len(), inverse.len());
-            frames
+            let (time, poses) = line.split_once('\t').unwrap();
+            let mut poses = poses.split('\t').map(read_matrix);
+            let deltas = inverse
                 .iter()
-                .zip(&inverse)
-                .map(|(p, r)| Some(p.then_after(r)))
-                .collect()
+                .map(|rest| Some(poses.next().unwrap().then_after(rest)))
+                .collect();
+            assert!(poses.next().is_none());
+            Sample {
+                time: time.parse().unwrap(),
+                deltas,
+            }
         })
         .collect()
 }
 
-fn solve(dir: &Path, rig: &str, intake: &Intake<'_>, frames: &[Vec<Option<Affine>>]) {
-    let fixture = fixture(dir, rig);
+fn compile_plan(fixture: &Fixture, intake: &Intake<'_>, use_ik: bool) -> (Plan, Vec<Affine>) {
     let source = &fixture.skeleton;
     let target = intake.target().skeleton();
     let mapping = intake.prepare(source, &[]).unwrap();
@@ -165,59 +181,63 @@ fn solve(dir: &Path, rig: &str, intake: &Intake<'_>, frames: &[Vec<Option<Affine
     );
     assert!(!drivers.contains(&Binding::Ride));
     let mut limbs = pose::limbs(source, &drivers).unwrap();
-    assert_eq!(limbs.len(), 4);
-    if rig == "Direct" {
+    assert_eq!(limbs.len(), LIMB_COUNT);
+    if !use_ik {
         limbs.clear();
     }
     let plan = Plan::new(&fit.rig, target, &drivers, &limbs)
         .unwrap()
         .with_reach_tolerance(1e-5)
         .unwrap();
+    (plan, fit.transforms)
+}
+
+fn solve(dir: &Path, rig: &str, intake: &Intake<'_>, frames: &[Sample]) {
+    let fixture = fixture(dir, rig);
+    let use_ik = rig != "Direct";
+    let (plan, transforms) = compile_plan(&fixture, intake, use_ik);
     let mut work = Workspace::default();
-    let mut output = String::new();
+    let mut output = BufWriter::new(fs::File::create(dir.join(format!("{rig}.pose"))).unwrap());
     let mut clamped = 0;
     let mut reached = 0;
     let mut elapsed = std::time::Duration::ZERO;
-    for (f, input) in frames.iter().enumerate() {
+    for Sample { time, deltas } in frames {
         let start = Instant::now();
         let out = plan
-            .pose_into(input, &mut work)
-            .unwrap_or_else(|e| panic!("{rig} frame {}: {e}", f + 1));
+            .pose_into(deltas, &mut work)
+            .unwrap_or_else(|e| panic!("{rig} frame {time}: {e}"));
         elapsed += start.elapsed();
-        for (i, (motion, rest)) in out.iter().zip(&fit.transforms).enumerate() {
+        // Keep the receiver's original TSV order, including reversed parents.
+        write!(output, "{time}").unwrap();
+        for (motion, rest) in out.iter().zip(&transforms) {
             let delta = motion.then_after(rest);
-            write!(
-                output,
-                "{}\t{}",
-                f + 1,
-                source.bones()[i].name.as_deref().unwrap()
-            )
-            .unwrap();
+            write!(output, "\t").unwrap();
             for x in delta.m.into_iter().flatten().chain(delta.t) {
                 write!(output, " {x}").unwrap();
             }
-            output.push('\n');
         }
+        writeln!(output).unwrap();
         for status in work.reaches() {
             match status {
                 ReachStatus::Clamped => clamped += 1,
                 ReachStatus::Reached => reached += 1,
-                other => panic!("{rig} unexpected {other:?} on frame {}", f + 1),
+                other => panic!("{rig} unexpected {other:?} on frame {time}"),
             }
         }
     }
-    assert_eq!(reached + clamped, frames.len() * limbs.len());
+    assert_eq!(
+        reached + clamped,
+        frames.len() * if use_ik { LIMB_COUNT } else { 0 }
+    );
     if rig == "Short" {
         assert!(clamped > 0 && reached > 0);
-    } else {
-        assert_eq!(clamped, 0);
     }
     println!(
-        "{rig}: {} frames, {reached} reached, {clamped} clamped, {:?} mean Rust pose",
+        "{rig}: {} samples, {reached} reached, {clamped} clamped, {:?} mean Rust pose",
         frames.len(),
         elapsed / frames.len() as u32
     );
-    fs::write(dir.join(format!("{rig}.pose")), output).unwrap();
+    output.flush().unwrap();
 }
 
 #[test]
@@ -235,8 +255,9 @@ fn blender_round_trip() {
     println!("Synthetic scene directory {}", dir.display());
     blender(&dir, "capture");
     let target = fixture(&dir, "Target");
-    let frames = motion(&dir, &target);
-    assert_eq!(frames.len(), 97);
+    let frames = motion(&dir.join("motion.tsv"), &target);
+    assert!(frames.windows(2).all(|pair| pair[0].time < pair[1].time));
+    assert!(frames.iter().any(|sample| sample.time.fract() != 0.));
     let intake = Intake::new(
         &target.skeleton,
         &target.rows,
@@ -247,6 +268,19 @@ fn blender_round_trip() {
         },
     )
     .unwrap();
+    // The mixed constraint on a sheared target distorts the chest.
+    // Check rejection before replaying the uniformly scaled target.
+    let bad = motion(&dir.join("sheared.tsv"), &target);
+    let links: Vec<_> = (0..target.rest.len()).map(Binding::Match).collect();
+    let plan = Plan::new(&target.skeleton, &target.skeleton, &links, &[]).unwrap();
+    let chest = target
+        .skeleton
+        .bones()
+        .iter()
+        .position(|b| b.name.as_deref() == Some("chest"))
+        .unwrap();
+    assert_eq!(bad.len(), 1);
+    assert_eq!(plan.pose(&bad[0].deltas), Err(pose::Error::Frame(chest)));
     for name in RECEIVERS {
         solve(&dir, name, &intake, &frames);
     }

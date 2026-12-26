@@ -1,0 +1,279 @@
+"""Synthetic rigs, motion and sampling conventions shared by the Blender stages."""
+
+import math
+
+import bpy
+from mathutils import Quaternion, Vector
+
+FRAMES = range(1, 98)
+# Exact dyadic sample times survive Blender's single-precision curve storage.
+SAMPLES_PER_FRAME = 8
+TIMES = tuple(tick / SAMPLES_PER_FRAME for tick in range(
+    SAMPLES_PER_FRAME * FRAMES[0], SAMPLES_PER_FRAME * FRAMES[-1] + 1))
+BAKE_TIMES = TIMES[::2]
+HOLDOUT = frozenset(TIMES[1::2])
+SHORT_UPPER = 0.27
+SHORT_LOWER = 0.24
+RIGS = ("Target", "Direct", "Reach", "Short")
+ALIASES = {"upper arm": "arm", "forearm": "elbow", "hand": "wrist", "calf": "knee", "foot": "ankle"}
+ORIGINAL = {v: k for k, v in ALIASES.items()}
+COLORS = ((0.15, 0.41, 0.96, 1), (0.09, 0.72, 0.54, 1), (0.89, 0.43, 0.10, 1), (0.62, 0.26, 0.83, 1))
+
+
+def label(base, side, target=False):
+    return (base if target else ALIASES.get(base, base)) + "." + side
+
+
+def evaluate(time):
+    """Advance Blender's dependency graph, including object and pose constraints."""
+    frame = int(time)
+    bpy.context.scene.frame_set(frame, subframe=time - frame)
+    return bpy.context.evaluated_depsgraph_get()
+
+
+def reach_margin(bones):
+    """Signed distance past full reach. Both sides have symmetric flexion."""
+    span = (bones["hand.L"].head - bones["upper arm.L"].head).length
+    scale = bones["hips"].matrix.col[0].to_3d().length
+    return span - (SHORT_UPPER + SHORT_LOWER) * scale
+
+
+def refinement(target, margins):
+    """Locate reach transitions without consulting the held-out samples."""
+    for start, end in zip(BAKE_TIMES, BAKE_TIMES[1:]):
+        a, b = margins[start], margins[end]
+        if (a < 0) == (b < 0):
+            continue
+        # Interpolate the zero, then correct it with one Blender evaluation.
+        slope = (b - a) / (end - start)
+        crossing = start - a / slope
+        assert crossing not in HOLDOUT
+        crossing -= reach_margin(target.evaluated_get(evaluate(crossing)).pose.bones) / slope
+
+        # Round toward the straight side. Blender can merge keys within
+        # 0.01 frames. Keep that clearance from the quarter-frame grid.
+        direction = 1 if b < 0 else -1
+        center = direction * math.floor(direction * crossing * 1024) / 1024
+        # Cover the next quarter frame at 1/64 frame spacing.
+        for i in range(17):
+            t = center + direction * i / 64
+            if abs(t - round(t * 4) / 4) > 0.01 and t not in HOLDOUT:
+                yield t
+
+
+def continuous(q, previous):
+    """Keep local quaternion component curves on the same hemisphere."""
+    if previous is not None and q.dot(previous) < 0:
+        q.negate()
+    return q
+
+
+def empty(name):
+    obj = bpy.data.objects.new(name, None)
+    bpy.context.collection.objects.link(obj)
+    obj.empty_display_size = 0.04
+    obj.hide_render = True
+    return obj
+
+
+def place(rig, index):
+    """Introduce world shear through rotated children of non-uniform parents."""
+    parent = empty(rig.name + " carrier")
+    parent.scale = (-1.04 if rig.name == "Reach" else 1.04, 0.85, 1.07)
+    for frame in FRAMES[::8]:
+        u = math.tau * (frame - 1) / 48 + index
+        parent.location = ((index - 1.5) * 2.3, 0.12 * math.cos(u), 0.05 * math.sin(u))
+        parent.rotation_euler = (0.07 * math.cos(u), 0, 0.22 * math.sin(u))
+        parent.keyframe_insert("location", frame=frame)
+        parent.keyframe_insert("rotation_euler", frame=frame)
+    rig.parent = parent
+    rig.location = (0.03, -0.07, 0.04)
+    rig.rotation_euler = (0.09, -0.06, 0.28)
+    rig.scale = (0.92, 1.05, 0.94)
+
+
+def armature(index, name):
+    target = name == "Target"
+    short = name == "Short"
+    data = bpy.data.armatures.new(name)
+    rig = bpy.data.objects.new(name, data)
+    bpy.context.collection.objects.link(rig)
+    rig.show_in_front = True
+    rig.show_name = True
+    data.display_type = "STICK"
+    bpy.context.view_layer.objects.active = rig
+    rig.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+
+    def add(key, a, b, parent=None):
+        bone = data.edit_bones.new(key)
+        bone.head, bone.tail = a, b
+        if parent:
+            bone.parent = data.edit_bones[parent]
+        # Distinct bone rolls force proper rest-to-now conversion.
+        bone.roll = 0.0 if target else 0.27 * (len(data.edit_bones) % 4 - 2)
+
+    add("hips", (0, 0, 0.96), (0, 0, 1.28))
+    add("chest", (0, 0, 1.28), (0, 0, 1.54), "hips")
+    add("head", (0, 0, 1.54), (0, 0, 1.79), "chest")
+    for side, sign in (("L", 1), ("R", -1)):
+        def key(base):
+            return label(base, side, target)
+
+        shoulder = Vector((0.2 * sign, 0, 1.48))
+        angle = 0.23 if short else 0.0
+        axis = Vector((sign * math.cos(angle), 0, -math.sin(angle)))
+        elbow = shoulder + axis * (SHORT_UPPER if short else 0.32)
+        wrist = elbow + axis * (SHORT_LOWER if short else 0.28)
+        add(key("upper arm"), shoulder, elbow, "chest")
+        parent = key("forearm")
+        add(parent, elbow, wrist, key("upper arm"))
+        if not target:
+            twist = key("forearm twist 1")
+            add(twist, elbow.lerp(wrist, 0.5), wrist, parent)
+            parent = twist
+        add(key("hand"), wrist, wrist + axis * 0.13, parent)
+        hip = Vector((0.11 * sign, 0, 0.96))
+        knee = hip + Vector((0, -0.035, -0.43))
+        ankle = hip + Vector((0, 0, -0.86))
+        add(key("thigh"), hip, knee, "hips")
+        add(key("calf"), knee, ankle, key("thigh"))
+        add(key("foot"), ankle, ankle + Vector((0, -0.19, -0.04)), key("calf"))
+
+    parent = "head"
+    for j, z in enumerate([1.7, 1.5, 1.3] if target else [1.7, 1.3]):
+        key = f"hair {1 if target else 2}.{j + 1}"
+        add(key, (0.08, 0.16, z), (0.08, 0.16, z - 0.18), parent)
+        parent = key
+    bpy.ops.object.mode_set(mode="OBJECT")
+    rig.select_set(False)
+    place(rig, index)
+    return rig
+
+
+def skin(rig, color):
+    # Tapered sections plus mixed weights on every child ring. Use Blender
+    # itself for skinning and measure the actual group weights on export.
+    coords, faces, weights = [], [], []
+    for bone in rig.data.bones:
+        start = len(coords)
+        radius = 0.019 if bone.name.startswith("hair") else 0.042
+        if bone.name in ("hips", "chest", "head"):
+            radius = 0.11
+        length = bone.length
+        if any("twist" in child.name for child in bone.children):
+            length *= 0.5
+        for ring in range(2):
+            for i in range(8):
+                r = radius * (1.0 if ring == 0 else 0.76)
+                u = math.tau * i / 8
+                coords.append(bone.matrix_local @ Vector((r * math.cos(u), ring * length, r * math.sin(u))))
+                if bone.parent and ring == 0:
+                    weights.append([(bone.name, 0.75), (bone.parent.name, 0.25)])
+                else:
+                    weights.append([(bone.name, 1.0)])
+                a, b = start + i, start + (i + 1) % 8
+                if ring:
+                    faces.append((a, a + 8, b + 8, b))
+        faces.append(tuple(range(start, start + 8)))
+        faces.append(tuple(reversed(range(start + 8, start + 16))))
+    data = bpy.data.meshes.new(rig.name + " skin")
+    data.from_pydata(coords, [], faces)
+    data.update()
+    mesh = bpy.data.objects.new(data.name, data)
+    bpy.context.collection.objects.link(mesh)
+    # Store vertices in a different local frame while preserving the bind.
+    mesh.parent = rig
+    mesh.location = (0.12, -0.08, 0.25)
+    mesh.rotation_euler = (-0.17, 0.29, -0.47)
+    mesh.scale = (1.14, 0.83, 1.09)
+    data.transform(mesh.matrix_basis.inverted())
+    mat = bpy.data.materials.new(rig.name)
+    mat.diffuse_color = color
+    data.materials.append(mat)
+    groups = {b.name: mesh.vertex_groups.new(name=b.name) for b in rig.data.bones}
+    for i, row in enumerate(weights):
+        for name, value in row:
+            groups[name].add([i], value, "REPLACE")
+    mod = mesh.modifiers.new("Linear skin", "ARMATURE")
+    mod.object = rig
+    mod.use_deform_preserve_volume = False
+    return mesh
+
+
+def animate(rig):
+    previous = {}
+    for frame in FRAMES[::8]:
+        turning = frame > 49
+        u = math.tau * (frame - (49 if turning else 1)) / 48
+        for pb in rig.pose.bones:
+            key = pb.name
+            sign = -1 if key.endswith(".R") else 1
+            base = key[:-2]
+            axis, angle = (0, 1, 0), 0.0
+            if key == "hips":
+                pb.location = (0.08 * math.sin(u), 0.035 * math.sin(u * 2), 0.03 * (1 - math.cos(u)))
+                pb.keyframe_insert("location", frame=frame)
+                angle = u if turning else 0.35 * math.sin(u)
+                pb.scale = (1 + 0.08 * math.sin(u) if turning else 1.0,) * 3
+                pb.keyframe_insert("scale", frame=frame)
+            elif key == "chest":
+                axis, angle = (1, 0, 0), 0.21 * math.sin(u)
+            elif base == "upper arm":
+                axis, angle = (0, 0, 1), sign * (1.14 if turning else 0.54) * math.sin(u)
+            elif base == "forearm":
+                axis, angle = (1, 0, 0), sign * 1.1 * (1 - math.cos(u))
+            elif base == "hand":
+                angle = sign * 1.5 * math.sin(u)
+            elif base in ("thigh", "calf"):
+                axis = (1, 0, 0)
+                angle = (0.52 if base == "thigh" else -0.79) * (1 - math.cos(u)) * (0.9 + sign * 0.1)
+            elif key == "hair 1.1":
+                angle = 1.2 * math.sin(u)
+            elif key == "hair 1.2":
+                axis, angle = (1, 0, 0), 0.45 * math.sin(u * 2)
+            pb.rotation_mode = "QUATERNION"
+            q = continuous(Quaternion(axis, angle), previous.get(key))
+            previous[key] = q
+            pb.rotation_quaternion = q
+            pb.keyframe_insert("rotation_quaternion", frame=frame)
+
+
+def constrain(rig):
+    """Drive local channels from an animated empty with fractional influence keys."""
+    control = empty("Motion control")
+    hips = rig.pose.bones["hips"].constraints.new("COPY_LOCATION")
+    chest = rig.pose.bones["chest"].constraints.new("COPY_ROTATION")
+    for constraint in (hips, chest):
+        constraint.target = control
+        constraint.target_space = "WORLD"
+        constraint.owner_space = "LOCAL"
+    for frame, weight in [(1, 0), (12.5, 0.35), (25.5, 1), (49, 0), (68.5, 1), (97, 0)]:
+        u = math.tau * (frame - 1) / 96
+        control.location = (0.14 * math.sin(u), 0.09 * math.cos(u), 0.06)
+        control.rotation_euler = (0.1, 0.45 * math.sin(u), -0.2 * math.cos(u))
+        control.keyframe_insert("location", frame=frame)
+        control.keyframe_insert("rotation_euler", frame=frame)
+        for constraint in (hips, chest):
+            constraint.influence = weight
+            constraint.keyframe_insert("influence", frame=frame)
+
+
+def vertices(mesh):
+    for v in mesh.data.vertices:
+        yield [(mesh.vertex_groups[g.group].name, g.weight) for g in v.groups]
+
+
+def build():
+    """Create the complete synthetic scene from factory settings."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.frame_start, scene.frame_end = FRAMES[0], FRAMES[-1]
+    scene.timeline_markers.new("Bend and reach", frame=1)
+    scene.timeline_markers.new("Full turn and scale", frame=49)
+    for index, name in enumerate(RIGS):
+        skin(armature(index, name), COLORS[index])
+    target = bpy.data.objects["Target"]
+    animate(target)
+    constrain(target)
+    return target
