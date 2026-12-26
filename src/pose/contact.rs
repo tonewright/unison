@@ -48,14 +48,31 @@ pub(super) struct Scratch {
     trial: Vec<Quat>,
     step: Vec<Vec3>,
     gradient: Vec<Vec3>,
-    levers: Vec<Vec3>,
-    states: Vec<State>,
+    system: System,
     pub reports: Vec<Option<ContactReport>>,
     pub iterations: usize,
 }
 
-#[derive(Default, Debug, Clone, Copy)]
+// Only active paths contribute rows to the linear system. Each arm's
+// original vector stays constant during nonlinear updates for one frame.
+#[derive(Debug, Default)]
+struct System {
+    states: Vec<State>,
+    arms: Vec<Arm>,
+}
+
+#[derive(Debug)]
+struct Arm {
+    slot: usize,
+    base: Vec3,
+    lever: Vec3,
+}
+
+#[derive(Debug)]
 struct State {
+    end: usize,
+    range: std::ops::Range<usize>,
+    goal: Vec3,
     residual: Vec3,
     direction: Vec3,
     product: Vec3,
@@ -63,7 +80,7 @@ struct State {
 
 impl Workspace {
     /// One report per requested endpoint in caller order. Inactive rows
-    /// return None. Inspect only after a successful frame.
+    /// return None. Empty after a failed frame or a plain [Plan] solve.
     pub fn contacts(&self) -> &[Option<ContactReport>] {
         &self.contacts.reports
     }
@@ -155,6 +172,23 @@ impl ContactPlan {
         })
     }
 
+    /// Aligned pivots in original source order, as in [Plan::pivots].
+    pub fn pivots(&self) -> &[Vec3] {
+        self.plan.pivots()
+    }
+
+    /// Evaluate one frame without retaining reports. Use [Self::pose_into]
+    /// when the caller must check whether every contact was reached.
+    pub fn pose(
+        &self,
+        now: &[Option<Affine>],
+        goals: &[Option<Vec3>],
+    ) -> Result<Vec<Affine>, Error> {
+        let mut work = Workspace::default();
+        self.pose_into(now, goals, &mut work)?;
+        Ok(work.out)
+    }
+
     /// Supply one point per endpoint in aligned model space. None disables
     /// that contact. Returns the best accepted pose even on a residual miss.
     /// Check [Workspace::contacts] for the actual result.
@@ -164,26 +198,35 @@ impl ContactPlan {
         goals: &[Option<Vec3>],
         work: &'w mut Workspace,
     ) -> Result<&'w [Affine], Error> {
+        work.evaluate(|work| self.frame(now, goals, work))
+    }
+
+    fn frame(
+        &self,
+        now: &[Option<Affine>],
+        goals: &[Option<Vec3>],
+        work: &mut Workspace,
+    ) -> Result<(), Error> {
         if goals.len() != self.paths.len() {
             return Err(Error::Length);
         }
         self.plan.prepare(now, work)?;
+        work.contacts.reports.resize(goals.len(), None);
+        if goals.iter().all(Option::is_none) {
+            return self
+                .plan
+                .pass(&self.plan.order, now, work, Correction::None);
+        }
         self.plan.pass(&self.initial, now, work, Correction::None)?;
         let origin = work.out[self.root].apply(self.plan.joint[self.root]);
-        let s = &mut work.contacts;
-        s.reports.resize(goals.len(), None);
-        s.turns.resize(self.pivots, NO_TURN);
-        s.turns.fill(NO_TURN);
-        s.trial.resize(self.pivots, NO_TURN);
-        s.step.resize(self.pivots, ZERO);
-        s.gradient.resize(self.pivots, ZERO);
-        s.states.resize(goals.len(), State::default());
+        let system = &mut work.contacts.system;
+        system.arms.clear();
+        system.states.clear();
         let mut span = 0.0_f64;
         for path in &self.paths {
-            if goals[path.input].is_none() {
+            let Some(goal) = goals[path.input] else {
                 continue;
-            }
-            let mut length = 0.;
+            };
             for i in std::iter::once(path.end).chain(path.edges.iter().map(|e| e.joint)) {
                 if let Driver::Match(t) = self.plan.drivers[i]
                     && now[t].is_none()
@@ -191,64 +234,31 @@ impl ContactPlan {
                     return Err(Error::MissingDriver(t));
                 }
             }
+            let start = system.arms.len();
+            let mut length = 0.;
             for edge in &path.edges {
-                length += norm(edge.rest) * work.motion[edge.joint].size;
+                let base = mat_vec(&work.out[edge.joint].m, edge.rest);
+                length += norm(base);
+                system.arms.push(Arm {
+                    slot: edge.slot,
+                    base,
+                    lever: ZERO,
+                });
             }
             span = span.max(length);
+            system.states.push(State {
+                end: path.end,
+                range: start..system.arms.len(),
+                goal: sub(goal, origin),
+                residual: ZERO,
+                direction: ZERO,
+                product: ZERO,
+            });
         }
         let damping = (span * 0.001).max(1e-12).powi(2);
-        let (mut cost, mut worst) = self.measure(
-            origin,
-            goals,
-            &work.out,
-            &s.turns,
-            &mut s.states,
-            &mut s.levers,
-        )?;
-        for _ in 0..self.iterations {
-            if worst <= self.tolerance {
-                break;
-            }
-            self.step(s, damping);
-            let max = s.step.iter().copied().map(norm).fold(0., f64::max);
-            if max < 1e-12 || !max.is_finite() {
-                break;
-            }
-            let mut factor = (0.5 / max).min(1.);
-            let mut accepted = false;
-            for _ in 0..10 {
-                for (i, &v) in s.step.iter().enumerate() {
-                    let angle = norm(v);
-                    s.trial[i] = if angle > 0. {
-                        mul(around(scale(v, 1. / angle), angle * factor), s.turns[i])
-                    } else {
-                        s.turns[i]
-                    };
-                }
-                let (next, max_error) = self.measure(
-                    origin,
-                    goals,
-                    &work.out,
-                    &s.trial,
-                    &mut s.states,
-                    &mut s.levers,
-                )?;
-                if next < cost {
-                    std::mem::swap(&mut s.trial, &mut s.turns);
-                    cost = next;
-                    worst = max_error;
-                    s.iterations += 1;
-                    accepted = true;
-                    break;
-                }
-                factor *= 0.5;
-            }
-            if !accepted {
-                break;
-            }
-        }
-        // Reconstruct every joint once from the accepted rotations. The last
-        // accepted trial already populated the next step's Jacobian and errors.
+        work.contacts
+            .solve(self.pivots, self.iterations, self.tolerance, damping)?;
+        // Reconstruct every joint once from the accepted rotations.
         self.plan.pass(
             &self.plan.order,
             now,
@@ -268,89 +278,132 @@ impl ContactPlan {
                 });
             }
         }
-        Ok(&work.out)
+        Ok(())
     }
+}
 
-    // Matched rotations are absolute. Each contributes only its outgoing
-    // bone vector on this path. Trial steps never replay unrelated joints.
-    fn measure(
-        &self,
-        origin: Vec3,
-        goals: &[Option<Vec3>],
-        base: &[Affine],
-        turns: &[Quat],
-        states: &mut [State],
-        levers: &mut Vec<Vec3>,
-    ) -> Result<(f64, f64), Error> {
-        levers.clear();
+impl System {
+    // Each absolute rotation contributes one outgoing vector per path.
+    fn measure(&mut self, turns: &[Quat]) -> Result<(f64, f64), Error> {
         let mut cost = 0.;
         let mut worst = 0.0_f64;
-        for (path, state) in self.paths.iter().zip(states) {
-            let mut at = origin;
-            for edge in &path.edges {
-                let v = mat_vec(&base[edge.joint].m, edge.rest);
-                let arm = if goals[path.input].is_some() {
-                    mat_vec(&to_matrix(turns[edge.slot]), v)
-                } else {
-                    ZERO
-                };
-                at = add(at, arm);
-                levers.push(arm);
+        for state in &mut self.states {
+            let mut offset = ZERO;
+            for arm in &mut self.arms[state.range.clone()] {
+                arm.lever = mat_vec(&to_matrix(turns[arm.slot]), arm.base);
+                offset = add(offset, arm.lever);
             }
-            let residual = goals[path.input].map_or(ZERO, |g| sub(g, at));
+            let residual = sub(state.goal, offset);
             state.residual = residual;
             state.direction = residual;
             let squared = dot(residual, residual);
             cost += squared;
             if !cost.is_finite() {
-                return Err(Error::Geometry(path.end));
+                return Err(Error::Geometry(state.end));
             }
             worst = worst.max(squared);
         }
         Ok((cost, worst.sqrt()))
     }
+}
+
+impl Scratch {
+    fn solve(
+        &mut self,
+        pivots: usize,
+        iterations: usize,
+        tolerance: f64,
+        damping: f64,
+    ) -> Result<(), Error> {
+        self.turns.resize(pivots, NO_TURN);
+        self.turns.fill(NO_TURN);
+        self.trial.resize(pivots, NO_TURN);
+        self.step.resize(pivots, ZERO);
+        self.gradient.resize(pivots, ZERO);
+        let (mut cost, mut worst) = self.system.measure(&self.turns)?;
+        for _ in 0..iterations {
+            if worst <= tolerance {
+                break;
+            }
+            self.solve_step(damping);
+            let max = self.step.iter().copied().map(norm).fold(0., f64::max);
+            if max < 1e-12 || !max.is_finite() {
+                break;
+            }
+            let mut factor = (0.5 / max).min(1.);
+            let mut accepted = false;
+            for _ in 0..10 {
+                for (i, &v) in self.step.iter().enumerate() {
+                    let angle = norm(v);
+                    self.trial[i] = if angle > 0. {
+                        mul(around(scale(v, 1. / angle), angle * factor), self.turns[i])
+                    } else {
+                        self.turns[i]
+                    };
+                }
+                let (next, max_error) = self.system.measure(&self.trial)?;
+                if next < cost {
+                    // The accepted trial already populated the next linear system.
+                    std::mem::swap(&mut self.trial, &mut self.turns);
+                    cost = next;
+                    worst = max_error;
+                    self.iterations += 1;
+                    accepted = true;
+                    break;
+                }
+                factor *= 0.5;
+            }
+            if !accepted {
+                break;
+            }
+        }
+        Ok(())
+    }
 
     // Conjugate gradients on (J J^T + damping I). Apply both products
     // directly along the paths, without forming a dense matrix.
-    fn step(&self, s: &mut Scratch, damping: f64) {
-        s.step.fill(ZERO);
+    fn solve_step(&mut self, damping: f64) {
+        self.step.fill(ZERO);
 
-        let mut rr: f64 = s.states.iter().map(|a| dot(a.residual, a.residual)).sum();
+        let mut rr: f64 = self
+            .system
+            .states
+            .iter()
+            .map(|a| dot(a.residual, a.residual))
+            .sum();
         let limit = rr * 1e-20;
-        for _ in 0..3 * self.paths.len() {
-            s.gradient.fill(ZERO);
-            let mut arms = s.levers.iter();
-            for (p, a) in self.paths.iter().zip(&s.states) {
-                for e in &p.edges {
-                    let v = cross(*arms.next().unwrap(), a.direction);
-                    s.gradient[e.slot] = add(s.gradient[e.slot], v);
+        for _ in 0..3 * self.system.states.len() {
+            self.gradient.fill(ZERO);
+            for state in &self.system.states {
+                for arm in &self.system.arms[state.range.clone()] {
+                    let v = cross(arm.lever, state.direction);
+                    self.gradient[arm.slot] = add(self.gradient[arm.slot], v);
                 }
             }
-            let mut arms = s.levers.iter();
             let mut denom = 0.;
-            for (p, a) in self.paths.iter().zip(&mut s.states) {
-                a.product = scale(a.direction, damping);
-                for e in &p.edges {
-                    a.product = add(a.product, cross(s.gradient[e.slot], *arms.next().unwrap()));
+            for state in &mut self.system.states {
+                state.product = scale(state.direction, damping);
+                for arm in &self.system.arms[state.range.clone()] {
+                    state.product = add(state.product, cross(self.gradient[arm.slot], arm.lever));
                 }
-                denom += dot(a.direction, a.product);
+                denom += dot(state.direction, state.product);
             }
             if denom <= 0. {
                 break;
             }
             let alpha = rr / denom;
-            for (v, &dir) in s.step.iter_mut().zip(&s.gradient) {
+            for (v, &dir) in self.step.iter_mut().zip(&self.gradient) {
                 *v = add(*v, scale(dir, alpha));
             }
             let mut next = 0.;
-            for a in &mut s.states {
+            for a in &mut self.system.states {
                 a.residual = sub(a.residual, scale(a.product, alpha));
                 next += dot(a.residual, a.residual);
             }
             if next <= limit {
                 break;
             }
-            for a in &mut s.states {
+            for a in &mut self.system.states {
                 a.direction = add(a.residual, scale(a.direction, next / rr));
             }
             rr = next;

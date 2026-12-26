@@ -27,7 +27,7 @@ pub use rest::{Alignment, Fit, align};
 /// A failed rig, binding or frame check. Indices always refer to original rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// Wrong number of per-joint inputs.
+    /// Wrong number of joint rows or contact goals.
     Length,
     /// Invalid source index.
     Source(usize),
@@ -69,7 +69,7 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Length => f.write_str("expected one row per joint"),
+            Self::Length => f.write_str("unexpected number of joint rows or contact goals"),
             Self::Source(i) => write!(f, "invalid source joint {i}"),
             Self::Target(i) => write!(f, "invalid target joint {i}"),
             Self::SourceHead(i) => write!(f, "missing rest head on source joint {i}"),
@@ -434,24 +434,23 @@ impl Plan {
         now: &[Option<Affine>],
         work: &'w mut Workspace,
     ) -> Result<&'w [Affine], Error> {
-        self.prepare(now, work)?;
-        self.pass(&self.order, now, work, Correction::None)?;
-        // Compilation rejects overlapping subtrees, so each correction
-        // can be applied immediately without touching any other goal.
-        for g in &self.goals {
-            let (status, bend) = g.solve(&self.joint, &work.out, now, self.reach_tolerance)?;
-            work.status.push(status);
-            if let Some((a, b)) = bend {
-                self.pass(&g.subtree, now, work, Correction::Reach(g.limb, a, b))?;
+        work.evaluate(|work| {
+            self.prepare(now, work)?;
+            self.pass(&self.order, now, work, Correction::None)?;
+            // Compilation rejects overlapping subtrees, so each correction
+            // can be applied immediately without touching any other goal.
+            for g in &self.goals {
+                let (status, bend) = g.solve(&self.joint, &work.out, now, self.reach_tolerance)?;
+                work.status.push(status);
+                if let Some((a, b)) = bend {
+                    self.pass(&g.subtree, now, work, Correction::Reach(g.limb, a, b))?;
+                }
             }
-        }
-        Ok(&work.out)
+            Ok(())
+        })
     }
 
     fn prepare(&self, now: &[Option<Affine>], work: &mut Workspace) -> Result<(), Error> {
-        work.status.clear();
-        work.contacts.reports.clear();
-        work.contacts.iterations = 0;
         if now.len() != self.targets {
             return Err(Error::Length);
         }
@@ -606,6 +605,7 @@ impl Motion {
 }
 
 /// Reusable per-stream memory. Keep the plan immutable across threads.
+/// Both kinds of plans clear all reports on error and on each new frame.
 #[derive(Default, Debug)]
 pub struct Workspace {
     input: Vec<Option<Motion>>,
@@ -617,6 +617,31 @@ pub struct Workspace {
 }
 
 impl Workspace {
+    fn clear_reports(&mut self) {
+        self.status.clear();
+        self.contacts.reports.clear();
+        self.contacts.iterations = 0;
+    }
+
+    fn evaluate(
+        &mut self,
+        frame: impl FnOnce(&mut Self) -> Result<(), Error>,
+    ) -> Result<&[Affine], Error> {
+        self.clear_reports();
+        if let Err(error) = frame(self) {
+            self.clear_reports();
+            self.out.clear();
+            return Err(error);
+        }
+        Ok(&self.out)
+    }
+
+    /// Borrow the last successful output alongside [Self::contacts] or
+    /// [Self::reaches]. Empty before evaluation and after any failed frame.
+    pub fn transforms(&self) -> &[Affine] {
+        &self.out
+    }
+
     /// One status per requested limb after a successful frame.
     pub fn reaches(&self) -> &[ReachStatus] {
         &self.status

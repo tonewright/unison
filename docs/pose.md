@@ -75,7 +75,9 @@ spans are skipped. The caller chooses the spans, weights and fractions.
 This rule has no simulation, history or mesh inputs.
 
 Use a separate `Workspace` per concurrent stream. `pose_into` reuses
-storage and returns one affine per source joint. Consume the slice before
+storage and returns one affine per source joint. Read `work.transforms()`
+alongside `work.reaches()` or `work.contacts()` after the call. A failed
+frame clears both transforms and reports. Consume the slices before
 reusing the workspace. Given a result `delta[i]` and an alignment `fit`,
 apply `delta[i].then_after(&fit.transforms[i])` to original source rest
 points. If the rest alignment was baked already, apply only `delta[i]`.
@@ -183,6 +185,9 @@ of 1,000 frames per case, with identity input rotations.
 
 ## Simultaneous contacts
 
+The [contacts example](../examples/contacts.rs) holds two hands and
+releases one. Run `cargo run --example contacts` to try it.
+
 Compile a forward kinematics plan with an empty reach list. Pass it to
 `ContactPlan::new(plan, root, &ends, tolerance, iterations)`. The root
 and endpoints are matched source joints. Each path follows the structural
@@ -195,6 +200,10 @@ plant position or follow a moving handle. Pass `None` to release one.
 Active paths require their driver transforms. After success, inspect
 `work.contacts()` in caller order for residuals and reached flags.
 `work.contact_iterations()` counts accepted updates.
+
+Both plan types provide `pivots()`, `pose()` and `pose_into()`. The
+one-shot `pose()` returns owned transforms and discards all reports.
+Use the workspace method for verification or animation.
 
 The solver minimizes the sum of squared endpoint errors with equal
 weights. It uses damped least squares, matrix-free conjugate gradients

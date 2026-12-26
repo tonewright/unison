@@ -896,21 +896,27 @@ fn coupled_solver_reports_residuals_and_clears_disabled_contacts() {
         plan.pose_into(&partial, &impossible, &mut w),
         Err(Error::MissingDriver(3))
     );
+    assert!(w.contacts().is_empty());
+    assert_eq!(w.contact_iterations(), 0);
     let goal = [Some([0.6, 0.8, 1.]), None];
     plan.pose_into(&partial, &goal, &mut w).unwrap();
     assert!(w.contacts()[0].unwrap().reached);
     assert_eq!(w.contacts()[1], None);
+    assert!(w.contact_iterations() > 0);
+    assert_eq!(plan.pose_into(&now, &[], &mut w), Err(Error::Length));
+    assert!(w.contacts().is_empty());
+    assert_eq!(w.contact_iterations(), 0);
     assert_eq!(
         plan.pose_into(&now, &[None, None], &mut w).unwrap(),
         &[Affine::IDENTITY; 6]
     );
     assert_eq!(w.contacts(), [None, None]);
     assert_eq!(w.contact_iterations(), 0);
-    assert_eq!(plan.pose_into(&now, &[], &mut w), Err(Error::Length));
     assert_eq!(
         plan.pose_into(&now, &[Some([f64::NAN; 3]), None], &mut w),
         Err(Error::Geometry(2))
     );
+    assert!(w.contacts().is_empty());
 }
 
 #[test]
@@ -948,4 +954,56 @@ fn coupled_sparse_pass_keeps_scale_helpers_and_unrelated_branches_fresh() {
         assert!(norm(sub(out[0].apply([2., 1., 0.]), goal)) <= 1e-8);
         assert!(work.contacts()[0].unwrap().reached);
     }
+}
+
+#[test]
+fn frame_outputs_and_reports_are_published_together() {
+    let source = fork();
+    let plan = ContactPlan::new(fork_plan(&source), 0, &[2, 4], 1e-6, 16).unwrap();
+    let now = [ID; 6];
+    let goals = [Some([0.6, 0.8, 1.]), None];
+    let mut work = Workspace::default();
+    assert!(work.transforms().is_empty());
+    plan.pose_into(&now, &goals, &mut work).unwrap();
+    let transforms = work.transforms();
+    let report = work.contacts()[0].unwrap();
+    assert_eq!(transforms, plan.pose(&now, &goals).unwrap());
+    assert_eq!(
+        report.error,
+        norm(sub(
+            goals[0].unwrap(),
+            transforms[2].apply(plan.pivots()[2])
+        ))
+    );
+    assert_eq!(plan.pose_into(&now, &[], &mut work), Err(Error::Length));
+    assert!(work.transforms().is_empty());
+    assert!(work.contacts().is_empty());
+
+    // A failure while solving the second limb must also clear the first status.
+    let s = rig(&[
+        (None, O),
+        (Some(0), X),
+        (Some(1), [2., 0., 0.]),
+        (None, O),
+        (Some(3), X),
+        (Some(4), [2., 0., 0.]),
+    ]);
+    let links = [Match(0), Match(1), Match(2), Match(3), Match(4), Match(5)];
+    let limbs = [
+        ARM,
+        Limb {
+            root: 3,
+            middle: 4,
+            end: 5,
+        },
+    ];
+    let plain = Plan::new(&s, &s, &links, &limbs).unwrap();
+    let mut bad = now;
+    bad[5] = shifted([f64::MAX; 3]);
+    assert_eq!(plain.pose_into(&bad, &mut work), Err(Error::Geometry(3)));
+    assert!(work.transforms().is_empty());
+    assert!(work.reaches().is_empty());
+    plain.pose_into(&now, &mut work).unwrap();
+    assert_eq!(work.transforms(), [Affine::IDENTITY; 6]);
+    assert_eq!(work.reaches(), [ReachStatus::Reached; 2]);
 }
