@@ -12,7 +12,7 @@ cargo test --release --locked --offline --test blender -- --ignored --nocapture
 [The Rust test](../tests/blender.rs) prints a fresh directory under
 `target/`. Open its `Unison.blend` and play the timeline. Frame 1 starts
 a bend and reach. Frames 49 through 481 cover nine full turns with
-uniform scaling. The lower pair follows a separate 64-frame cycle.
+uniform scaling. The lower trio follows a separate 64-frame cycle.
 Each stage runs in a separate background process with factory startup
 and automatic script execution disabled. All test files are synthetic.
 
@@ -35,9 +35,16 @@ the reopened action at every timestamp.
 
 Each two-link goal also compiles separately in Unison. Compiling both
 together must return `Error::Limb(1)` in either order. The
-[Rust tests](../tests/pose.rs) also check nested roots. A host that needs
-both branches to retain contact after a proportion change still needs a
-coupled solve.
+[Rust tests](../tests/pose.rs) also check nested roots.
+
+Bridge shortens the stem from 40 to 24.5 cm and replaces each branch
+with two bent links. The test drives both added hinges from their
+respective branch turns. A single `ContactPlan` adjusts the shared stem
+and both paths to match Fork's evaluated tip heads simultaneously.
+These are the positions Blender achieved, which can differ from the
+requested IK control locations. Both contacts must meet a one-micrometre
+tolerance in Rust on every frame. Reopening the action checks all seven
+Bridge matrices and the two contacts against live Blender playback.
 
 ## Coordinates and constraints
 
@@ -101,7 +108,7 @@ rapid change of elbow angle near full extension. Capture streams both
 rigs from the same dependency graph evaluation at each sample. Rust
 sorts the appended samples and writes the results in reverse time order.
 The adapter bakes one rig at a time in forward order. Verification streams
-the four receivers together, keeping only the current set of solved poses.
+the five receivers together, keeping only the current set of solved poses.
 
 1. Find each arm's crossings of its reach limit independently. Interpolate
    the signed wrist distance, then correct the estimate with one fresh
@@ -166,11 +173,12 @@ in both modes within 0.02 mm. Each of the two-, three- and four-group
 sets must show a difference above 1 mm on each rig. Peak separation
 reached 80.74 mm with four groups.
 
-Blender 4.5.9 LTS and 5.1.2 each checked 269,266 playback matrices across
-four receivers and 9,380,880 vertex positions across the three bipeds and
+Blender 4.5.9 LTS and 5.1.2 each checked 299,667 playback matrices across
+five receivers and 9,380,880 vertex positions across the three bipeds and
 two skinning modes. The table rounds up the worst biped errors across both
 versions. Position limits apply to joints and both sets of vertices.
-Positions use Euclidean distance. Follow uses the same matrix limits.
+Positions use Euclidean distance. Follow and Bridge use the same matrix limits. Bridge contacts must also
+meet the position limits. Their worst held-out error was 0.128 mm.
 
 | Samples per rig | Joint (mm) | Linear (mm) | Preserve Volume (mm) | Position limit (mm) | Matrix component limit |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -187,7 +195,7 @@ estimating uniform scale from a single axis. The Rust regression rotates
 the same perturbation through all three axes and checks both sides of
 the acceptance threshold.
 
-Across four actions, curve reduction retained 233,493 of 1,502,260
+Across five actions, curve reduction retained 244,133 of 1,671,870
 candidate scalar transform keys. These counts exclude separately authored
 B-Bone controls. The limits apply to the sampled times. They give no
 continuous-time guarantee near singularities. Curved rest mapping,

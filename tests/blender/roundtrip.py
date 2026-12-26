@@ -91,7 +91,7 @@ def export_inheritance(rig):
 def capture():
     target = build()
     export_inheritance(bpy.data.objects["Direct"])
-    for name in (*RIGS, "Fork", "Follow"):
+    for name in (*RIGS, "Fork", "Follow", "Bridge"):
         export_rig(name)
     # Partial rotation constraints on a sheared object can produce real
     # shear in pose space. Retain one such frame as a negative control.
@@ -208,7 +208,7 @@ def bake_action(rig):
 
 def bake():
     bpy.ops.wm.open_mainfile(filepath=str(DIR / "input.blend"), load_ui=False)
-    for name in (*RIGS[1:], "Follow"):
+    for name in (*RIGS[1:], "Follow", "Bridge"):
         bake_action(bpy.data.objects[name])
     bpy.context.scene.frame_set(17)
     for area in bpy.context.screen.areas:
@@ -229,7 +229,7 @@ def check():
     from verify import verify
 
     bpy.ops.wm.open_mainfile(filepath=str(DIR / "Unison.blend"), load_ui=False)
-    verify({name: read_delta(name) for name in RIGS[1:]}, read_delta("Follow"))
+    verify({name: read_delta(name) for name in RIGS[1:]}, read_delta("Follow"), read_delta("Bridge"))
 
 
 if not bpy.app.background or not __debug__:

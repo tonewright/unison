@@ -379,36 +379,50 @@ def vertices(mesh):
         yield [(mesh.vertex_groups[g.group].name, g.weight) for g in v.groups]
 
 
-def fork():
-    """Two Blender IK chains share a rotating stem. Only Fork has constraints."""
-    data = bpy.data.armatures.new("Fork")
-    rig = bpy.data.objects.new("Fork", data)
+def fork_rig(name, x, extended=False):
+    data = bpy.data.armatures.new(name)
+    rig = bpy.data.objects.new(name, data)
     bpy.context.collection.objects.link(rig)
-    rig.location = (-1.0, 0, -1.05)
+    rig.location = (x, 0, -1.05)
     rig.show_in_front = rig.show_name = True
     data.display_type = "STICK"
     bpy.context.view_layer.objects.active = rig
     rig.select_set(True)
     bpy.ops.object.mode_set(mode="EDIT")
     stem = data.edit_bones.new("stem")
-    stem.head, stem.tail = (0, 0, 0), (0, 0, 0.4)
+    stem.head, stem.tail = (0, 0, 0), (0, 0, 0.245 if extended else 0.4)
     for side, sign in (("L", 1), ("R", -1)):
         branch = data.edit_bones.new("branch." + side)
         branch.head, branch.tail = stem.tail, (0.32 * sign, 0, 0.54)
         branch.parent = stem
         branch.use_connect = True
+        if extended:
+            # Shorter stem and two longer, bent links on each side.
+            branch.tail = (0.13 * sign, 0, 0.57)
+            hinge = data.edit_bones.new("hinge." + side)
+            hinge.head, hinge.tail = branch.tail, (0.47 * sign, 0, 0.425)
+            hinge.parent = branch
+            hinge.use_connect = True
+            branch = hinge
         tip = data.edit_bones.new("tip." + side)
         tip.head, tip.tail = branch.tail, (0.40 * sign, 0, 0.64)
         tip.parent = branch
         tip.use_connect = True
     bpy.ops.object.mode_set(mode="OBJECT")
     rig.select_set(False)
+    return rig
+
+
+def fork():
+    """Compare direct transfer and simultaneous contacts under the same animation."""
+    rig = fork_rig("Fork", -1.6)
     receiver = rig.copy()
     receiver.name = "Follow"
-    receiver.location.x = 1.0
+    receiver.location.x = 0.0
     bpy.context.collection.objects.link(receiver)
     skin(rig, COLORS[0])
     skin(receiver, COLORS[1])
+    skin(fork_rig("Bridge", 1.6, extended=True), COLORS[2])
 
     for side, sign in (("L", 1), ("R", -1)):
         goal = empty("Fork goal." + side)

@@ -161,7 +161,7 @@ def check_curves(rig, extra=0):
     assert any(not t.is_integer() for t in times)
 
 
-def check_fork(graph, solved, playback, row):
+def check_fork(graph, solved, playback, row, contacts):
     """Compare the live coupled solution to the Rust solve and the baked copy."""
     fork = bpy.data.objects["Fork"].evaluated_get(graph)
     follow = bpy.data.objects["Follow"].evaluated_get(graph)
@@ -176,10 +176,24 @@ def check_fork(graph, solved, playback, row):
         playback.compare("shared stem action", copy.matrix, expected, pb.name)
 
 
-def verify(predictions, follow):
+    bridge = bpy.data.objects["Bridge"].evaluated_get(graph)
+    solved.sample = playback.sample = (solved.sample[0], "Bridge")
+    for pb in bridge.pose.bones:
+        assert not pb.constraints
+        expected = contacts[pb.name] @ pb.bone.matrix_local
+        playback.compare("coupled action", pb.matrix, expected, pb.name)
+        solved.record("coupled length m", abs(expected.col[1].to_3d().length - 1) * pb.bone.length, pb.name)
+        if pb.name.startswith("tip."):
+            goal = fork.pose.bones[pb.name].head
+            solved.record("coupled contact m", (expected.translation - goal).length, pb.name)
+            playback.record("coupled contact m", (pb.head - goal).length, pb.name)
+
+
+def verify(predictions, follow, bridge):
     """Scrub backwards to exercise independent re-evaluation after loading."""
     times = []
     check_curves(bpy.data.objects["Follow"])
+    check_curves(bpy.data.objects["Bridge"])
     for name in predictions:
         check_curves(bpy.data.objects[name], extra=3)
     solved, baked, refined, held = Errors(), Errors(), Errors(), Errors()
@@ -187,7 +201,8 @@ def verify(predictions, follow):
     bound = {n: Skin(bpy.data.objects[n + " skin"], bend.rest) for n in predictions}
     previous = {n: {} for n in predictions}
     carriers = {}
-    for (t, fork_row), *samples in zip(follow, *predictions.values(), strict=True):
+    for (t, fork_row), (stamp, contacts), *samples in zip(follow, bridge, *predictions.values(), strict=True):
+        assert stamp == t
         assert not times or t < times[-1]
         assert all(stamp == t for stamp, _ in samples)
         times.append(t)
@@ -206,7 +221,7 @@ def verify(predictions, follow):
         if t in WHOLE:
             playback = baked
         solved.sample = playback.sample = (t, "Follow")
-        check_fork(graph, solved, playback, fork_row)
+        check_fork(graph, solved, playback, fork_row, contacts)
         for name, row in rows.items():
             rig = bpy.data.objects[name].evaluated_get(graph)
             solved.sample = playback.sample = (t, name)
@@ -235,6 +250,7 @@ def report(bound, total, solved, baked, refined, held):
             print(f"{name}: {n} influences, peak linear/volume separation {peak * 1000:.3f} mm")
             assert peak > 0.001, (name, n)
     solved.report("solved")
+    assert solved.count["coupled contact m"] == total * 2
     assert solved.count["shared stem solution"] == total * 5
     assert solved.count["IK versus direct"] == total * 19
     assert solved.count["half twist"] == total * 4
@@ -246,11 +262,14 @@ def report(bound, total, solved, baked, refined, held):
         (held, "held out", len(HOLDOUT), 0.0005, 0.002),
     ):
         stats.report(label)
+        assert stats.count["coupled action"] == count * 7
+        assert stats.count["coupled contact m"] == count * 2
+        assert stats.worst["coupled action"][0] <= matrix_limit
         assert stats.count["shared stem action"] == count * 5
         assert stats.count["baked matrix"] == count * len(bound) * 19
         vertices = sum(len(s.bind) for s in bound.values())
         assert stats.count["linear skin m"] == stats.count["volume skin m"] == count * vertices
         assert stats.worst["baked matrix"][0] <= matrix_limit
         assert stats.worst["shared stem action"][0] <= matrix_limit
-        for metric in ("linear skin m", "volume skin m", "joint m"):
+        for metric in ("linear skin m", "volume skin m", "joint m", "coupled contact m"):
             assert stats.worst[metric][0] <= position_limit, stats.worst[metric]

@@ -204,15 +204,14 @@ fn solve(dir: &Path, rig: &str, intake: &Intake<'_>, frames: &[Sample]) {
     replay(
         dir,
         rig,
-        &plan,
+        |now, work| plan.pose_into(now, work),
         &transforms,
         frames,
         if use_ik { LIMB_COUNT } else { 0 },
     );
 }
 
-/// The Blender IK solver owns this coupled system. Each two-link goal is
-/// valid alone, but asking Unison to correct the shared stem twice is not.
+/// Compare direct transfer and simultaneous contacts against Blender's live fork.
 fn check_overlap(dir: &Path) {
     let source = fixture(dir, "Follow");
     let target = fixture(dir, "Fork");
@@ -239,13 +238,61 @@ fn check_overlap(dir: &Path) {
     }
     let frames = motion(&dir.join("fork-motion.tsv"), &target);
     let plan = Plan::new(rig, rig, &drivers, &[]).unwrap();
-    replay(dir, "Follow", &plan, &[Affine::IDENTITY; 5], &frames, 0);
+    replay(
+        dir,
+        "Follow",
+        |now, work| plan.pose_into(now, work),
+        &[Affine::IDENTITY; 5],
+        &frames,
+        0,
+    );
+
+    // Drive each extra hinge from the same branch turn. Direct transfer
+    // would miss the live contacts because both link lengths changed.
+    let bridge = fixture(dir, "Bridge");
+    let source = &bridge.skeleton;
+    let drivers: Vec<_> = source
+        .bones()
+        .iter()
+        .map(|bone| {
+            let name = bone.name.as_ref().unwrap().replace("hinge.", "branch.");
+            Binding::Match(index(&name))
+        })
+        .collect();
+    let local = |i: usize| {
+        source
+            .bones()
+            .iter()
+            .position(|b| b.name == rig.bones()[i].name)
+            .unwrap()
+    };
+    let fk = Plan::new(source, rig, &drivers, &[]).unwrap();
+    let contacts = pose::ContactPlan::new(
+        fk,
+        local(a.root),
+        [a.end, b.end].map(local).as_slice(),
+        1e-6,
+        24,
+    )
+    .unwrap();
+    let goals = [a.end, b.end].map(|i| (i, target.rest[i].t));
+    replay(
+        dir,
+        "Bridge",
+        |now, work| {
+            let points = goals.map(|(i, p)| Some(now[i].unwrap().apply(p)));
+            contacts.pose_into(now, &points, work)
+        },
+        &[Affine::IDENTITY; 7],
+        &frames,
+        0,
+    );
 }
 
 fn replay(
     dir: &Path,
     rig: &str,
-    plan: &Plan,
+    evaluate: impl for<'w> Fn(&[Option<Affine>], &'w mut Workspace) -> Result<&'w [Affine], pose::Error>,
     transforms: &[Affine],
     frames: &[Sample],
     limb_count: usize,
@@ -258,9 +305,7 @@ fn replay(
     // Write in scrub order so verification can stream a frame at a time.
     for Sample { time, deltas } in frames.iter().rev() {
         let start = Instant::now();
-        let out = plan
-            .pose_into(deltas, &mut work)
-            .unwrap_or_else(|e| panic!("{rig} frame {time}: {e}"));
+        let out = evaluate(deltas, &mut work).unwrap_or_else(|e| panic!("{rig} frame {time}: {e}"));
         elapsed += start.elapsed();
         // Keep the receiver's original TSV order, including reversed parents.
         write!(output, "{time}").unwrap();
@@ -272,6 +317,14 @@ fn replay(
             }
         }
         writeln!(output).unwrap();
+        if rig == "Bridge" {
+            assert!(work.contact_iterations() > 0);
+            assert!(
+                work.contacts().iter().all(|r| r.unwrap().reached),
+                "frame {time}: {:?}",
+                work.contacts()
+            );
+        }
         for status in work.reaches() {
             match status {
                 ReachStatus::Clamped => clamped += 1,

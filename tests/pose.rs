@@ -808,3 +808,107 @@ fn relative_reach_transfers_extension_on_different_proportions_and_anchors() {
         assert_eq!(work.reaches(), [ReachStatus::Missing]);
     }
 }
+
+fn fork() -> Skeleton {
+    rig(&[
+        (None, O),
+        (Some(0), Z),
+        (Some(1), [1., 0., 1.]),
+        (Some(0), Z),
+        (Some(3), [-1., 0., 1.]),
+        (Some(2), [1.2, 0., 1.]),
+    ])
+}
+
+fn fork_plan(s: &Skeleton) -> Plan {
+    Plan::new(
+        s,
+        s,
+        &[Match(0), Match(1), Match(2), Match(3), Match(4), Ride],
+        &[],
+    )
+    .unwrap()
+}
+
+#[test]
+fn coupled_contacts_preserve_both_points_lengths_and_tip_orientation() {
+    let s = fork();
+    let plan = ContactPlan::new(fork_plan(&s), 0, &[2, 4], 1e-8, 32).unwrap();
+    let reversed = ContactPlan::new(fork_plan(&s), 0, &[4, 2], 1e-8, 32).unwrap();
+    let mut work = Workspace::default();
+    let mut now = [ID; 6];
+    now[2] = Some(rotate(X, 0.42));
+    // Generate compatible goals from rotations distinct from the input.
+    for i in 0..120 {
+        let phase = i as f64 * 0.05;
+        let shared = mat_vec(&rotate(Y, phase.sin() * 0.32).m, Z);
+        let right = mat_vec(&rotate(Z, phase.cos() * 0.45).m, X);
+        let left = mat_vec(&rotate(Y, phase.cos() * 0.42).m, X);
+        let a = contour_math::add(shared, right);
+        let b = sub(shared, left);
+        let out = plan
+            .pose_into(&now, &[Some(a), Some(b)], &mut work)
+            .unwrap()
+            .to_vec();
+        assert!(
+            work.contacts().iter().all(|r| r.unwrap().reached),
+            "{i} {:?}",
+            work.contacts()
+        );
+        let at = |i: usize| out[i].apply(s.bones()[i].rest.unwrap().head);
+        near(at(0), O);
+        near(at(1), at(3));
+        for (i, j) in [(0, 1), (1, 2), (3, 4)] {
+            assert!((norm(sub(at(i), at(j))) - 1.).abs() < 1e-10);
+        }
+        assert_eq!(out[5], out[2]);
+        near(mat_vec(&out[2].m, Y), mat_vec(&now[2].unwrap().m, Y));
+        assert_eq!(
+            out,
+            reversed
+                .pose_into(&now, &[Some(b), Some(a)], &mut work)
+                .unwrap()
+        );
+    }
+}
+
+#[test]
+fn coupled_solver_reports_residuals_and_clears_disabled_contacts() {
+    let s = fork();
+    let make = |ends: &[usize]| ContactPlan::new(fork_plan(&s), 0, ends, 1e-6, 16);
+    for ends in [&[0][..], &[2, 2], &[5], &[9], &[]] {
+        assert!(make(ends).is_err());
+    }
+    let plan = make(&[2, 4]).unwrap();
+    let mut w = Workspace::default();
+    let now = [ID; 6];
+    let impossible = [Some([10., 1., 0.]), Some([-10., 1., 0.])];
+    plan.pose_into(&now, &impossible, &mut w).unwrap();
+    assert!(
+        w.contacts()
+            .iter()
+            .all(|r| !r.unwrap().reached && r.unwrap().error >= 8.)
+    );
+    assert!(w.contact_iterations() <= 16);
+    let mut partial = now;
+    partial[3] = None;
+    assert_eq!(
+        plan.pose_into(&partial, &impossible, &mut w),
+        Err(Error::MissingDriver(3))
+    );
+    let goal = [Some([0.6, 0.8, 1.]), None];
+    plan.pose_into(&partial, &goal, &mut w).unwrap();
+    assert!(w.contacts()[0].unwrap().reached);
+    assert_eq!(w.contacts()[1], None);
+    assert_eq!(
+        plan.pose_into(&now, &[None, None], &mut w).unwrap(),
+        &[Affine::IDENTITY; 6]
+    );
+    assert_eq!(w.contacts(), [None, None]);
+    assert_eq!(w.contact_iterations(), 0);
+    assert_eq!(plan.pose_into(&now, &[], &mut w), Err(Error::Length));
+    assert_eq!(
+        plan.pose_into(&now, &[Some([f64::NAN; 3]), None], &mut w),
+        Err(Error::Geometry(2))
+    );
+}

@@ -13,6 +13,8 @@ use contour_math::{
 };
 use std::fmt;
 mod bind;
+mod contact;
+pub use contact::{ContactPlan, ContactReport};
 mod lean;
 mod reach;
 mod rest;
@@ -37,6 +39,12 @@ pub enum Error {
     TargetHead(usize),
     /// Incompatible binding, axis or share at this source row.
     Binding(usize),
+    /// Invalid contact settings or incompatible plan.
+    Contacts,
+    /// Invalid, duplicate or disconnected source contact joint.
+    Contact(usize),
+    /// A target driver on a contact path was missing.
+    MissingDriver(usize),
     /// Invalid or overlapping reach at this index in the limb list.
     Limb(usize),
     /// Nonfinite transform or unsupported scale, shear or reflection.
@@ -67,6 +75,9 @@ impl fmt::Display for Error {
             Self::SourceHead(i) => write!(f, "missing rest head on source joint {i}"),
             Self::TargetHead(i) => write!(f, "missing rest head on target joint {i}"),
             Self::Binding(i) => write!(f, "invalid driver for source joint {i}"),
+            Self::Contacts => f.write_str("expected positive contact settings and an FK plan"),
+            Self::Contact(i) => write!(f, "invalid source contact joint {i}"),
+            Self::MissingDriver(i) => write!(f, "missing target contact driver {i}"),
             Self::Limb(i) => write!(f, "invalid or overlapping reach at limb {i}"),
             Self::Frame(i) => write!(
                 f,
@@ -203,6 +214,12 @@ fn ancestors(source: &Skeleton, links: &[Option<usize>]) -> Vec<Option<usize>> {
         });
     }
     above
+}
+
+enum Correction<'a> {
+    None,
+    Reach(Limb, Quat, Quat),
+    Contacts(&'a [Option<usize>]),
 }
 
 impl Plan {
@@ -418,6 +435,8 @@ impl Plan {
         work: &'w mut Workspace,
     ) -> Result<&'w [Affine], Error> {
         work.status.clear();
+        work.contacts.reports.clear();
+        work.contacts.iterations = 0;
         if now.len() != self.targets {
             return Err(Error::Length);
         }
@@ -431,14 +450,14 @@ impl Plan {
         work.out.resize(n, Affine::IDENTITY);
         work.motion.resize(n, Motion::default());
         work.leans.resize(self.lean_count, (NO_TURN, NO_TURN));
-        self.pass(&self.order, now, work, None)?;
+        self.pass(&self.order, now, work, Correction::None)?;
         // Compilation rejects overlapping subtrees, so each correction
         // can be applied immediately without touching any other goal.
         for g in &self.goals {
             let (status, bend) = g.solve(&self.joint, &work.out, now, self.reach_tolerance)?;
             work.status.push(status);
             if let Some((a, b)) = bend {
-                self.pass(&g.subtree, now, work, Some((g.limb, a, b)))?;
+                self.pass(&g.subtree, now, work, Correction::Reach(g.limb, a, b))?;
             }
         }
         Ok(&work.out)
@@ -449,7 +468,7 @@ impl Plan {
         order: &[usize],
         now: &[Option<Affine>],
         w: &mut Workspace,
-        correction: Option<(Limb, Quat, Quat)>,
+        correction: Correction<'_>,
     ) -> Result<(), Error> {
         for &i in order {
             let p = self.parent[i];
@@ -483,12 +502,15 @@ impl Plan {
                 w.motion[i] = up;
                 continue;
             };
-            if let Some((limb, root, middle)) = correction {
-                if i == limb.root {
-                    q = mul(root, q);
-                } else if i == limb.middle {
-                    q = mul(middle, q);
+            match correction {
+                Correction::Reach(limb, root, _) if i == limb.root => q = mul(root, q),
+                Correction::Reach(limb, _, middle) if i == limb.middle => q = mul(middle, q),
+                Correction::Contacts(slots) => {
+                    if let Some(slot) = slots[i] {
+                        q = mul(w.contacts.turns[slot], q);
+                    }
                 }
+                _ => {}
             }
             let pivot = self.joint[i];
             let (to, size) = if let Some(c) = self.carrier[i] {
@@ -585,6 +607,7 @@ pub struct Workspace {
     motion: Vec<Motion>,
     out: Vec<Affine>,
     status: Vec<ReachStatus>,
+    contacts: contact::Scratch,
     leans: Vec<(Quat, Quat)>,
 }
 

@@ -108,6 +108,10 @@ pass target model-space rest-to-now transforms to `Plan::pose_into`
 with a reusable `pose::Workspace`. The output transforms start in aligned
 source rest space.
 
+Choose `ReachSpace::Relative` per limb to transfer fractional extension.
+Use `pose::ContactPlan` for several simultaneous point contacts on
+overlapping paths. Inspect `Workspace::contacts()` for any residuals.
+
 See `examples/pose.rs` for a complete wrist reach including conversion of
 absolute frames, and `docs/pose.md` for driver rules, constraints and
 the Overtone comparison.
@@ -145,6 +149,7 @@ cargo bench --locked --offline --bench preview
 cargo bench --locked --offline --bench branches
 cargo bench --locked --offline --bench intake
 cargo bench --locked --offline --bench pose
+cargo bench --locked --offline --bench animation
 ```
 
 The [optional Blender round trip](docs/blender-test.md) needs a local
