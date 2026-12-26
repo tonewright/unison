@@ -64,10 +64,17 @@ fn fold(source: &Skeleton, direct: &mut [Outcome]) -> Result<(Skeleton, Vec<usiz
     let mut groups = Vec::<Vec<usize>>::new();
     for (i, bone) in source.bones().iter().enumerate() {
         let Some(label) = bone.label() else { continue };
-        if manual(&direct[i]) || names::chain(label) {
+        if manual(&direct[i])
+            || names::chain(label)
+            || matches!(direct[i], Outcome::Ambiguous { .. })
+        {
             continue;
         }
-        let group = *names.entry(names::word(label)).or_insert_with(|| {
+        // Semantic aliases may cross namespaces for matching. Folding
+        // changes weight ownership, so retain scope and distinct holders.
+        let scope = label.rsplit_once(':').map(|(prefix, _)| prefix);
+        let key = (scope, names::word(label), anchor_match(&direct[i]));
+        let group = *names.entry(key).or_insert_with(|| {
             groups.push(Vec::new());
             groups.len() - 1
         });

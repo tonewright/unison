@@ -55,7 +55,8 @@ two rig revisions. Only the Rust caller needs to know this API.
 ### Optional hierarchy repair
 
 `prepare` folds automatic duplicate canonical labels onto the shallowest
-source, leaving local chain labels and manual choices independent. Use
+source within the same colon-delimited namespace and structural target.
+Ambiguous matches, local chain labels and manual choices stay independent. Use
 `representatives()` to aggregate each vertex's groups before measuring
 weights. A folded row has zero mass and mirrors its representative's
 decision. The source rig remains unchanged.

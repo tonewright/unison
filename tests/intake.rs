@@ -819,3 +819,54 @@ fn overtone_straight_strand_and_fallback_grid() {
         false,
     );
 }
+
+#[test]
+fn preparation_keeps_namespaces_separate_after_semantic_matching() {
+    let (source, _) = rig(&[
+        ("A:LeftHand", None, 0., 0., Body(0)),
+        ("B:LeftHand", Some(2), 0., 0., Body(0)),
+        ("B:LeftForeArm", None, 0., 0., Body(0)),
+    ]);
+    let (target, rows) = rig(&[
+        ("A:LeftHand", None, 0., 0., Body(0)),
+        ("B:LeftHand", Some(2), 0., 0., Body(0)),
+        ("B:LeftForeArm", None, 0., 0., Body(0)),
+    ]);
+    let index = Intake::new(&target, &rows, RULES).unwrap().with_hierarchy();
+    let prepared = index.prepare(&source, &[]).unwrap();
+    assert_eq!(prepared.representatives(), &[0, 1, 2]);
+    assert_eq!(
+        prepared.holders().collect::<Vec<_>>(),
+        [Some(0), Some(1), Some(2)]
+    );
+}
+
+#[test]
+fn scoped_sides_apply_to_positional_fallback_and_ancestry() {
+    let (source, rows) = rig(&[
+        ("mixamorig:LeftFoot", None, 0., 0., Body(0)),
+        ("DEF-hand.L", Some(2), 0., 0., Body(0)),
+        ("A:LeftForeArm", None, 0., 0., Body(0)),
+    ]);
+    let (target, t) = rig(&[
+        ("mixamorig:RightUpLeg", None, 0., 0., Body(0)),
+        ("mixamorig:LeftUpLeg", None, 0.02, 0., Body(0)),
+        ("A:LeftForeArm", None, 0., 1., Body(0)),
+        ("A:LeftHand", Some(2), 0., 1., Body(0)),
+        ("B:LeftHand", None, 0., 1., Body(0)),
+    ]);
+    let result = Intake::new(&target, &t, RULES)
+        .unwrap()
+        .with_hierarchy()
+        .resolve(&source, &rows, &[])
+        .unwrap();
+    assert_eq!(
+        result.rows[0],
+        Decision::Match {
+            target: 1,
+            method: Method::Position,
+            distance: Some(0.02)
+        }
+    );
+    assert_eq!(result.rows[1], hit(3, Method::Direct(Reason::Hierarchy)));
+}

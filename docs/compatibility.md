@@ -49,7 +49,16 @@ ambiguous, deferred and excluded rows out of those groups.
 | Statements | Use validated indices. A host can resolve name-based edits and last-write precedence beforehand. Pairing never reserves a target or removes another match. |
 | Twists | Defer by default. Limb uses the same side by name. Nearest requires aligned absolute heads. All canonical namesakes inside the caller's inclusive radius tie for priority. Otherwise compare the limb and its twists and retain every exact distance tie. Missing required positions or overflow leave a gap. |
 | Chains | Face, hair, skirt and cloth labels have local numbering. Explicit choices can map them. `unnamed_chains()` reports only blank terminal paths, stopping at a fork or named joint. Overtone's unnamed category also covers unknown labels. |
-| Hierarchy | A matched ancestor is a hint. There is no automatic inheritance, root attachment, deepest-holder search or weighted vote. |
+| Hierarchy | A matched ancestor is a hint by default. With `with_hierarchy()`, a literal or alias tie can narrow to strict descendants of the nearest structural match. Exclusion or ambiguity cuts the search. No compatible branch leaves the original tie intact. |
+
+Unison also recognizes common humanoid import spellings on either rig.
+Examples include `mixamorig:LeftUpLeg`, `DEF-shin.R`, `left_lower_arm`
+and `upperarm_l`. The `mixamorig` namespace distinguishes `LeftLeg`
+(calf) from the older tool spelling `leg.L` (thigh). A bare `LeftLeg`
+does not force either interpretation. Unknown controllers and Blender
+number suffixes such as `.001` retain their literal labels. These rules
+cover the synthetic fixtures in `tests/correspondence.rs`. They do not
+establish compatibility with every exporter or authoring convention.
 
 The host retains character selection and the same-skeleton decision. The
 separate intake API provides centering, proximity, inheritance and
