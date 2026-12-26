@@ -11,6 +11,11 @@ use std::fmt;
 
 /// A declared or inferred strand type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "toml",
+    derive(serde::Deserialize),
+    serde(rename_all = "lowercase")
+)]
 pub enum Kind {
     /// Hair, matched by angle.
     Hair,
@@ -155,6 +160,8 @@ impl<'a> Chains<'a> {
             return Err(ChainError::Limits);
         }
 
+        let role = |i: usize| rig.role(i, rows[i].role);
+
         // Summarize descendants once. Walking the subtree afresh for every
         // candidate is quadratic on a long trunk with many protected tips.
         let mut children = vec![0usize; n];
@@ -163,8 +170,9 @@ impl<'a> Chains<'a> {
         for &i in rig.parent_first.iter().rev() {
             if let Some(p) = rig.bones()[i].parent {
                 children[p] += 1;
-                blocked[p] |= blocked[i] || matches!(rows[i].role, Body(_) | Protected);
-                mixed[p] |= mixed[i] || rows[i].role != Unknown;
+                let current = role(i);
+                blocked[p] |= blocked[i] || matches!(current, Body(_) | Protected);
+                mixed[p] |= mixed[i] || current != Unknown;
             }
         }
 
@@ -175,7 +183,10 @@ impl<'a> Chains<'a> {
         let mut shared = Vec::new();
         for &i in &rig.parent_first {
             let parent = rig.bones()[i].parent;
-            let row = rows[i];
+            let row = Evidence {
+                role: role(i),
+                ..rows[i]
+            };
             let anchor = parent.and_then(|p| anchors[p]);
             if !valid_mass(row.mass)
                 || !valid_mass(row.shared)
@@ -196,7 +207,7 @@ impl<'a> Chains<'a> {
                 Unknown => None,
             };
             let inherited = parent
-                .filter(|&p| rows[p].role == row.role)
+                .filter(|&p| role(p) == row.role)
                 .and_then(|p| owner[p])
                 .filter(|&g| kind.is_some() || groups[g].status == Status::Free);
             let group = inherited.unwrap_or_else(|| {

@@ -65,7 +65,8 @@ fn fold(source: &Skeleton, direct: &mut [Outcome]) -> Result<(Skeleton, Vec<usiz
     for (i, bone) in source.bones().iter().enumerate() {
         let Some(label) = bone.label() else { continue };
         if manual(&direct[i])
-            || names::chain(label)
+            || source.blocked(i)
+            || source.local(i, label)
             || matches!(direct[i], Outcome::Ambiguous { .. })
         {
             continue;
@@ -73,7 +74,7 @@ fn fold(source: &Skeleton, direct: &mut [Outcome]) -> Result<(Skeleton, Vec<usiz
         // Semantic aliases may cross namespaces for matching. Folding
         // changes weight ownership, so retain scope and distinct holders.
         let scope = label.rsplit_once(':').map(|(prefix, _)| prefix);
-        let key = (scope, names::word(label), direct[i].structural_target());
+        let key = (scope, source.key(i, label), direct[i].structural_target());
         let group = *names.entry(key).or_insert_with(|| {
             groups.push(Vec::new());
             groups.len() - 1
@@ -98,7 +99,7 @@ fn fold(source: &Skeleton, direct: &mut [Outcome]) -> Result<(Skeleton, Vec<usiz
             None
         };
     }
-    Ok((Skeleton::new(bones)?, rep))
+    Ok((source.rebuilt(bones)?, rep))
 }
 
 fn reconnect(
@@ -147,7 +148,7 @@ fn reconnect(
             ancestor = up[t];
         }
     }
-    let rig = Skeleton::new(bones)?;
+    let rig = source.rebuilt(bones)?;
     let depth = depths(&rig);
     for group in holders.iter().filter(|g| g.len() > 1) {
         let keeper = if group.iter().any(|&i| manual(&direct[i])) {
@@ -226,6 +227,7 @@ impl Prepared<'_, '_> {
                 || mass <= 0.
                 || root >= self.direct.len()
                 || self.rig.bones()[root].parent.is_some()
+                || self.rig.blocked(root)
                 || !matches!(self.direct[root], Outcome::Unresolved { .. })
                 || self
                     .direct
@@ -261,7 +263,7 @@ impl Prepared<'_, '_> {
                 best[0]
             });
         }
-        self.rig = Skeleton::new(bones)?;
+        self.rig = self.rig.rebuilt(bones)?;
         Ok(self)
     }
 
@@ -289,6 +291,7 @@ impl Prepared<'_, '_> {
         let mut anchor = vec![None; roles.len()];
         for &i in &self.rig.parent_first {
             let parent = self.rig.bones()[i].parent.and_then(|p| anchor[p]);
+            rows[i].role = self.rig.role(i, rows[i].role);
             if matches!(
                 self.direct[i],
                 Outcome::Excluded | Outcome::Ambiguous { .. }
@@ -345,16 +348,16 @@ pub fn centered(rig: &Skeleton, roles: &[Role]) -> Result<Skeleton, Error> {
     if roles.len() != rig.bones().len() {
         return Err(ChainError::Length.into());
     }
-    let mut sides = BTreeMap::<String, [Vec<usize>; 2]>::new();
+    let mut sides = BTreeMap::<_, [Vec<usize>; 2]>::new();
     for (i, bone) in rig.bones().iter().enumerate() {
         if matches!(roles[i], Role::Unknown | Role::Protected) {
             continue;
         }
-        let Some(name) = bone.label() else { continue };
-        let word = names::word(name);
-        let (base, side) = names::sided(&word);
-        if !side.is_empty() {
-            sides.entry(base.into()).or_default()[(side == ".R") as usize].push(i);
+        if bone.label().is_none() {
+            continue;
+        }
+        if let Some((base, side)) = rig.pair(i) {
+            sides.entry(base).or_default()[side].push(i);
         }
     }
     let mut pairs = Vec::new();
@@ -381,7 +384,8 @@ pub fn centered(rig: &Skeleton, roles: &[Role]) -> Result<Skeleton, Error> {
     let mut bones = rig.bones().to_vec();
     for (i, bone) in bones.iter_mut().enumerate() {
         if matches!(roles[i], Role::Body(_))
-            && side(rig, i).is_empty()
+            && !rig.blocked(i)
+            && rig.side(i).is_empty()
             && let Some(rest) = &mut bone.rest
         {
             rest.head[0] = middle;
@@ -394,5 +398,5 @@ pub fn centered(rig: &Skeleton, roles: &[Role]) -> Result<Skeleton, Error> {
         bones[a].rest.as_mut().unwrap().head = [middle + span, y, z];
         bones[b].rest.as_mut().unwrap().head = [middle - span, y, z];
     }
-    Ok(Skeleton::new(bones)?)
+    Ok(rig.rebuilt(bones)?)
 }

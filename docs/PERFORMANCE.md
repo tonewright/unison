@@ -12,6 +12,11 @@ use `cargo bench --locked --offline --bench animation` with its target name.
 | [pose](../benches/pose.rs) | Evaluate a plan with limb corrections | [Setup and warm frames](pose.md#cost) |
 | [animation](../benches/animation.rs) | Run long clips with and without contacts | [Median and tail latency](pose.md#animation-benchmark) |
 
+The preview benchmark also measures [profile](NAMING.md) analysis and
+cached correspondence on 256 and 4,096 numbered aliases. Setup includes
+cloning the source. The repeated preview reuses both analyzed rigs and
+the matcher. Keep these separate from the historical exact-label workload.
+
 Record the commit, compiler, target, CPU and workload. Alternate baseline
 and candidate runs on the same machine. Compare output correctness before
 comparing timings. A change that drops tied candidates can look faster

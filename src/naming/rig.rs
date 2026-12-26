@@ -1,0 +1,251 @@
+use super::{BoneIdentity, CompiledProfile, NameEvidence, NameResolution, Side};
+use crate::{
+    Skeleton,
+    chains::{Kind, Role},
+    names,
+};
+use std::{borrow::Cow, collections::HashSet, ops::Deref, sync::Arc};
+
+/// Cached analysis for one row. The original spelling remains in the skeleton.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NameRow {
+    /// Distinct interpretations.
+    pub resolution: NameResolution,
+    /// Matching declarations, including equivalent aliases.
+    pub evidence: Vec<NameEvidence>,
+    /// Base identity used by twist matching.
+    pub limb: Option<BoneIdentity>,
+    /// Local strand classification, when declared.
+    pub chain: Option<Kind>,
+    /// True for local chain labels, including the historical chain guard.
+    pub local: bool,
+}
+
+impl NameRow {
+    /// A naming tie or reserved control cannot supply an automatic match.
+    pub fn blocked(&self) -> bool {
+        matches!(
+            self.resolution,
+            NameResolution::Protected | NameResolution::Ambiguous(_)
+        )
+    }
+}
+
+/// Original skeleton with immutable naming evidence. Dereferences to
+/// [Skeleton] for matching, intake, rest alignment and pose planning.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NamedSkeleton(Skeleton);
+
+impl Deref for NamedSkeleton {
+    type Target = Skeleton;
+    fn deref(&self) -> &Skeleton {
+        &self.0
+    }
+}
+
+impl NamedSkeleton {
+    /// Name of the selected convention.
+    pub fn profile(&self) -> &str {
+        &self.0.naming.as_ref().unwrap().0
+    }
+    /// One analysis per original bone, in input order.
+    pub fn rows(&self) -> &[NameRow] {
+        &self.0.naming.as_ref().unwrap().1
+    }
+}
+
+impl CompiledProfile {
+    /// Analyze a snapshot. Labels and row indices are preserved. Use
+    /// [Self::analyze_owned] when the caller can transfer the skeleton.
+    pub fn analyze(&self, rig: &Skeleton) -> NamedSkeleton {
+        self.analyze_owned(rig.clone())
+    }
+    /// Attach evidence without cloning the input bones.
+    pub fn analyze_owned(&self, mut rig: Skeleton) -> NamedSkeleton {
+        let rows = rig
+            .bones()
+            .iter()
+            .map(|b| {
+                let label = b.label().unwrap_or("");
+                let (resolution, evidence) = self.explain(label);
+                let id = resolution.unique();
+                let hints = id.and_then(|id| self.hints.get(&id.role));
+                let chain = hints.and_then(|h| h.chain);
+                let limb = id.zip(hints).and_then(|(id, h)| {
+                    Some(BoneIdentity {
+                        role: h.twist.clone()?,
+                        side: id.side,
+                        segment: None,
+                    })
+                });
+                let local = chain.is_some() || self.legacy && names::chain(label);
+                NameRow {
+                    resolution,
+                    evidence,
+                    chain,
+                    limb,
+                    local,
+                }
+            })
+            .collect();
+        rig.naming = Some(Arc::new((self.name().into(), rows)));
+        NamedSkeleton(rig)
+    }
+}
+
+/// Keep literal, semantic and historical lookups disjoint even for labels
+/// containing separators or text that looks like a canonical role.
+#[derive(Debug, Hash, Eq, PartialEq)]
+pub(crate) enum Key<'a> {
+    Legacy(Cow<'a, str>),
+    Literal(&'a str),
+    Identity(&'a BoneIdentity),
+}
+
+impl Skeleton {
+    /// Name evidence if a profile was applied, including after rest edits.
+    pub fn name_row(&self, i: usize) -> Option<&NameRow> {
+        self.naming.as_ref()?.1.get(i)
+    }
+    pub(crate) fn blocked(&self, i: usize) -> bool {
+        self.name_row(i).is_some_and(NameRow::blocked)
+    }
+    pub(crate) fn local(&self, i: usize, label: &str) -> bool {
+        self.name_row(i)
+            .map_or_else(|| names::chain(label), |r| r.local)
+    }
+    pub(crate) fn key<'a>(&'a self, i: usize, label: &'a str) -> Key<'a> {
+        match self.name_row(i) {
+            Some(row) => row
+                .resolution
+                .unique()
+                .map_or(Key::Literal(label), Key::Identity),
+            None => Key::Legacy(Cow::Owned(names::word(label))),
+        }
+    }
+    pub(crate) fn limb_key(&self, i: usize, word: &Key<'_>) -> Option<Key<'_>> {
+        match word {
+            Key::Legacy(w) => names::limb(w).map(|s| Key::Legacy(Cow::Owned(s))),
+            _ => self.name_row(i)?.limb.as_ref().map(Key::Identity),
+        }
+    }
+    pub(crate) fn side(&self, i: usize) -> &'static str {
+        match self.name_row(i) {
+            Some(row) => suffix(row.resolution.unique().and_then(|id| id.side)),
+            None => self.bones()[i].label().map_or("", names::side),
+        }
+    }
+    pub(crate) fn role(&self, i: usize, role: Role) -> Role {
+        match self.name_row(i) {
+            Some(row) if row.blocked() => Role::Protected,
+            Some(row) if role == Role::Unknown => row.chain.map_or(role, Role::Strand),
+            _ => role,
+        }
+    }
+    // Only anatomical roles consumed by the pose solver become solver labels.
+    pub(crate) fn pose_word(&self, i: usize) -> String {
+        let Some(row) = self.name_row(i) else {
+            return names::word(self.bones()[i].label().unwrap_or(""));
+        };
+        let Some(id) = row.resolution.unique() else {
+            return String::new();
+        };
+        match id.role.as_str() {
+            "upper_arm" | "forearm" | "hand" | "thigh" | "calf" | "foot" | "toe" | "clavicle"
+            | "hips" | "spine" | "chest" | "neck" | "head" => canonical(id),
+            _ => String::new(),
+        }
+    }
+    pub(crate) fn pair(&self, i: usize) -> Option<((String, Option<u32>), usize)> {
+        if let Some(row) = self.name_row(i) {
+            let id = row.resolution.unique()?;
+            return Some((
+                (id.role.as_str().to_owned(), id.segment),
+                usize::from(id.side? == Side::Right),
+            ));
+        }
+        let word = self.pose_word(i);
+        let (base, side) = names::sided(&word);
+        (!side.is_empty()).then(|| ((base.to_owned(), None), usize::from(side == ".R")))
+    }
+}
+
+fn suffix(side: Option<Side>) -> &'static str {
+    match side {
+        Some(Side::Left) => ".L",
+        Some(Side::Right) => ".R",
+        None => "",
+    }
+}
+fn canonical(id: &BoneIdentity) -> String {
+    let mut name = id.role.as_str().replace('_', " ");
+    if let Some(n) = id.segment {
+        name.push(' ');
+        name.push_str(&n.to_string())
+    }
+    name.push_str(suffix(id.side));
+    name
+}
+
+/// Counts over distinct nonblank original labels. Duplicated joints do not vote twice.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProfileScore {
+    /// Index into the supplied profiles.
+    pub profile: usize,
+    /// Uniquely recognized labels.
+    pub recognized: usize,
+    /// Labels with multiple meanings.
+    pub ambiguous: usize,
+    /// Reserved labels.
+    pub protected: usize,
+    /// Unrecognized labels.
+    pub unknown: usize,
+}
+
+/// Advisory comparison. No profile is applied implicitly.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Detection {
+    /// Descending unique recognitions. Equal counts retain input order.
+    pub scores: Vec<ProfileScore>,
+    /// Original profile index only for a unique leader meeting the requested minimum.
+    pub suggested: Option<usize>,
+}
+
+/// Compare each convention once per distinct nonblank label. No suggestion
+/// for ties or zero hits, even if `minimum` is zero.
+pub fn detect(rig: &Skeleton, profiles: &[&CompiledProfile], minimum: usize) -> Detection {
+    let labels: HashSet<_> = rig.bones().iter().filter_map(|b| b.label()).collect();
+    let mut scores: Vec<_> = profiles
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let mut s = ProfileScore {
+                profile: i,
+                recognized: 0,
+                ambiguous: 0,
+                protected: 0,
+                unknown: 0,
+            };
+            for label in &labels {
+                match p.parse(label) {
+                    NameResolution::Recognized(_) => s.recognized += 1,
+                    NameResolution::Ambiguous(_) => s.ambiguous += 1,
+                    NameResolution::Protected => s.protected += 1,
+                    _ => s.unknown += 1,
+                }
+            }
+            s
+        })
+        .collect();
+    scores.sort_by_key(|s| std::cmp::Reverse(s.recognized));
+    let suggested = scores
+        .first()
+        .filter(|s| {
+            s.recognized >= minimum.max(1)
+                && scores
+                    .get(1)
+                    .is_none_or(|next| next.recognized < s.recognized)
+        })
+        .map(|s| s.profile);
+    Detection { scores, suggested }
+}

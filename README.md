@@ -40,6 +40,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 Target index 1 is `thigh.L`. Equally plausible targets stay ambiguous. Inspect the
 candidates before passing a `Choice::Pair` or `Choice::Exclude` on the next call.
 
+## Define your own bone names
+
+On the development branch, [naming profiles](docs/NAMING.md) let authors
+define spellings, side markers and numbering for each rig. Preview matches
+and renames with the [Rust example](examples/naming.rs) or start with the
+[Studio profile](profiles/studio.toml). This API is newer than v0.1.0.
+The install example above keeps the released matcher.
+
 ## Choose an operation
 
 | Task | Start with | Example |

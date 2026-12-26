@@ -1,5 +1,6 @@
 use std::{borrow::Cow, collections::HashMap, fmt};
 
+use crate::naming::{Key, NamedSkeleton};
 use crate::{Bone, Skeleton, names, skeleton::Subtrees};
 
 /// An explicit decision on one source index. Targets are never reserved.
@@ -165,22 +166,22 @@ impl std::error::Error for MatchError {}
 pub struct Matcher<'a> {
     target: &'a Skeleton,
     hierarchy: Option<Subtrees>,
-    words: HashMap<String, Vec<usize>>,
-    twists: HashMap<String, Vec<usize>>,
+    words: HashMap<Key<'a>, Vec<usize>>,
+    twists: HashMap<Key<'a>, Vec<usize>>,
 }
 
 impl<'a> Matcher<'a> {
     /// Index a validated target once per rig revision.
     pub fn new(target: &'a Skeleton) -> Self {
-        let mut words = HashMap::<_, Vec<_>>::new();
+        let mut words = HashMap::<_, Vec<_>>::with_capacity(target.bones().len());
         let mut twists = HashMap::<_, Vec<_>>::new();
         for (i, bone) in target.bones().iter().enumerate() {
             let Some(name) = bone.label() else { continue };
-            if names::chain(name) {
+            if target.blocked(i) || target.local(i, name) {
                 continue;
             }
-            let word = names::word(name);
-            if let Some(limb) = names::limb(&word) {
+            let word = target.key(i, name);
+            if let Some(limb) = target.limb_key(i, &word) {
                 twists.entry(limb).or_default().push(i);
             }
             words.entry(word).or_default().push(i);
@@ -191,6 +192,22 @@ impl<'a> Matcher<'a> {
             words,
             twists,
         }
+    }
+
+    /// Index an analyzed target. Use [Self::correspond_named] for a profiled source.
+    pub fn from_named(target: &'a NamedSkeleton) -> Self {
+        Self::new(target)
+    }
+
+    /// Compare cached identities, preserving original labels for exact ties.
+    /// See [Self::correspond] for choices, order and errors.
+    pub fn correspond_named(
+        &self,
+        source: &NamedSkeleton,
+        choices: &[Choice],
+        twists: Twists,
+    ) -> Result<Vec<Outcome>, MatchError> {
+        self.correspond(source, choices, twists)
     }
 
     /// Narrow tied ordinary names to descendants of the closest matched
@@ -204,6 +221,8 @@ impl<'a> Matcher<'a> {
     /// Match every source independently by default. Explicit choices precede automatic
     /// rules. Ordinary literal names precede aliases, then segment fallback.
     /// Chains and twists use separate rules even for identical labels.
+    /// Apply naming profiles to both rigs or neither. Plain and profiled
+    /// keys are disjoint. Inspect [Skeleton::name_row] for profile-level ties.
     ///
     /// Returns an error for bad indices, repeated choices or an invalid radius.
     /// Neither skeleton is modified. Several rows may select the same target.
@@ -219,6 +238,9 @@ impl<'a> Matcher<'a> {
             let Some(p) = source.bones()[i].parent else {
                 continue;
             };
+            if source.blocked(i) {
+                continue;
+            }
             let suggestion = match results[p] {
                 Outcome::Matched { .. } => Some(p),
                 Outcome::Unresolved { ancestor, .. } => ancestor,
@@ -274,7 +296,7 @@ impl<'a> Matcher<'a> {
                     reason: Reason::Override,
                 },
                 Some(Choice::Exclude(_)) => Outcome::Excluded,
-                None => self.automatic(bone, twists),
+                None => self.automatic(source, i, bone, twists),
             })
             .collect();
         if let Some(tree) = &self.hierarchy {
@@ -298,6 +320,7 @@ impl<'a> Matcher<'a> {
                 }
                 anchor[i] = match &rows[i] {
                     Outcome::Ambiguous { .. } | Outcome::Excluded => None,
+                    Outcome::Unresolved { .. } if source.blocked(i) => None,
                     row => row.structural_target().or(parent),
                 };
             }
@@ -305,18 +328,22 @@ impl<'a> Matcher<'a> {
         Ok(rows)
     }
 
-    fn automatic(&self, bone: &Bone, twists: Twists) -> Outcome {
+    fn automatic(&self, source: &Skeleton, i: usize, bone: &Bone, twists: Twists) -> Outcome {
         let Some(name) = bone.label() else {
             return Outcome::unresolved(Gap::Unnamed);
         };
-        if names::chain(name) {
+        if source.blocked(i) {
+            return Outcome::unresolved(Gap::NoCandidate);
+        }
+        if source.local(i, name) {
             return Outcome::unresolved(Gap::Chain);
         }
         // Ordinary literal hits need neither alias normalization nor a
         // candidate allocation. A tool alias for a twist is indexed under
         // its canonical twist name, so it cannot pass the literal check.
-        if !name.contains(" twist ")
-            && let [target] = self.indices(name)
+        if source.naming.is_none()
+            && !name.contains(" twist ")
+            && let [target] = self.indices(&Key::Legacy(Cow::Borrowed(name)))
             && self.target.bones()[*target].label() == Some(name)
         {
             return Outcome::Matched {
@@ -324,8 +351,8 @@ impl<'a> Matcher<'a> {
                 reason: Reason::Exact,
             };
         }
-        let word = names::word(name);
-        if let Some(limb) = names::limb(&word) {
+        let word = source.key(i, name);
+        if let Some(limb) = source.limb_key(i, &word) {
             return match twists {
                 Twists::Defer => Outcome::unresolved(Gap::Twist),
                 Twists::Limb => Outcome::from_candidates(self.indices(&limb), Reason::Limb),
@@ -337,9 +364,23 @@ impl<'a> Matcher<'a> {
 
         let candidates = self.indices(&word);
         if candidates.is_empty()
-            && let Some(base) = names::segment_base(&word)
+            && let Key::Legacy(w) = &word
+            && let Some(base) = names::segment_base(w)
         {
-            return Outcome::from_candidates(self.indices(base), Reason::Segment);
+            return Outcome::from_candidates(
+                self.indices(&Key::Legacy(Cow::Borrowed(base))),
+                Reason::Segment,
+            );
+        }
+        if let [target] = candidates {
+            return Outcome::Matched {
+                target: *target,
+                reason: if self.target.bones()[*target].label() == Some(name) {
+                    Reason::Exact
+                } else {
+                    Reason::Alias
+                },
+            };
         }
         let exact: Vec<_> = candidates
             .iter()
@@ -353,11 +394,17 @@ impl<'a> Matcher<'a> {
         }
     }
 
-    fn indices(&self, word: &str) -> &[usize] {
+    fn indices<'b>(&'b self, word: &Key<'b>) -> &'b [usize] {
         self.words.get(word).map_or(&[], Vec::as_slice)
     }
 
-    fn nearest(&self, bone: &Bone, word: &str, limb: &str, radius: f64) -> Result<Outcome, Gap> {
+    fn nearest(
+        &self,
+        bone: &Bone,
+        word: &Key<'_>,
+        limb: &Key<'_>,
+        radius: f64,
+    ) -> Result<Outcome, Gap> {
         let distance = |i: usize| {
             let source = bone.rest.ok_or(Gap::MissingHead)?.head;
             let target = self.target.bones()[i].rest.ok_or(Gap::MissingHead)?.head;

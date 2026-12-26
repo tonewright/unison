@@ -1,0 +1,496 @@
+use super::{BoneIdentity, BoneRole, BoneRule, NameEvidence, NameResolution, NamingProfile, Side};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+    fmt,
+};
+
+/// Definition or inheritance error. Rule failures include the declaration key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ProfileError {
+    /// Unsupported version, invalid profile name, side markers or reserved labels.
+    InvalidProfile(String),
+    /// Repeated identifier.
+    Duplicate(String),
+    /// Unknown parent.
+    Missing(String),
+    /// Cycle through this definition.
+    Cycle(String),
+    /// Invalid template.
+    Pattern(String),
+    /// Inconsistent rule.
+    Rule(String, &'static str),
+}
+
+/// A destination convention cannot represent an identity safely.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FormatError {
+    /// Role or side isn't defined.
+    Unsupported,
+    /// Number required, out of range or unexpected.
+    Segment,
+    /// Output would be protected or would not resolve uniquely to the input.
+    Conflict,
+}
+impl fmt::Display for ProfileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidProfile(name) => {
+                write!(f, "invalid settings or version for profile {name:?}")
+            }
+            Self::Duplicate(name) => write!(f, "duplicate profile {name:?}"),
+            Self::Missing(name) => write!(f, "missing parent profile {name:?}"),
+            Self::Cycle(name) => write!(f, "profile inheritance cycle through {name:?}"),
+            Self::Pattern(pattern) => write!(f, "invalid bone name pattern {pattern:?}"),
+            Self::Rule(key, reason) => write!(f, "invalid bone rule {key:?} ({reason})"),
+        }
+    }
+}
+impl std::error::Error for ProfileError {}
+impl fmt::Display for FormatError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Unsupported => "unsupported bone role or side",
+            Self::Segment => "missing, unexpected or out-of-range segment",
+            Self::Conflict => "spelling is reserved or does not identify this bone uniquely",
+        })
+    }
+}
+impl std::error::Error for FormatError {}
+
+#[derive(Clone, Debug)]
+struct Spelling {
+    before: String,
+    after: String,
+    width: usize,
+    offset: i32,
+}
+
+fn pattern(
+    text: &str,
+    name: &str,
+    side: Option<&str>,
+    numbered: bool,
+    offset: i32,
+) -> Result<Spelling, ProfileError> {
+    let error = || ProfileError::Pattern(text.into());
+    let mut before = None;
+    let mut rest = text;
+    let mut out = String::new();
+    let mut stem = Some(name);
+    let mut marker = side;
+    let mut width = 1;
+    while let Some((literal, tail)) = rest.split_once('{') {
+        if literal.contains('}') {
+            return Err(error());
+        }
+        out.push_str(literal);
+        let (key, next) = tail.split_once('}').ok_or_else(error)?;
+        match key {
+            "name" => out.push_str(stem.take().ok_or_else(error)?),
+            "side" => out.push_str(marker.take().ok_or_else(error)?),
+            _ if numbered && before.is_none() => {
+                if key != "index" {
+                    let digits = key.strip_prefix("index:0").ok_or_else(error)?;
+                    width = digits.parse().map_err(|_| error())?;
+                    if !(1..=10).contains(&width) || digits != width.to_string() {
+                        return Err(error());
+                    }
+                }
+                before = Some(std::mem::take(&mut out));
+            }
+            _ => return Err(error()),
+        }
+        rest = next;
+    }
+    out.push_str(rest);
+    if text.chars().any(char::is_control)
+        || rest.contains('}')
+        || stem.is_some()
+        || marker.is_some()
+        || numbered != before.is_some()
+    {
+        return Err(error());
+    }
+    let (before, after) = match before {
+        Some(head)
+            if head.ends_with(|c: char| c.is_ascii_digit())
+                || out.starts_with(|c: char| c.is_ascii_digit()) =>
+        {
+            return Err(error());
+        }
+        Some(head) => (head, out),
+        None => (out, String::new()),
+    };
+    Ok(Spelling {
+        before,
+        after,
+        width,
+        offset,
+    })
+}
+
+#[derive(Default, Debug)]
+struct Node {
+    reserved: bool,
+    next: HashMap<u8, usize>,
+    endings: HashMap<String, Vec<Hit>>,
+}
+
+#[derive(Debug)]
+struct Hit {
+    evidence: NameEvidence,
+    width: usize,
+    offset: i32,
+}
+
+#[derive(Debug, Default)]
+struct Outputs {
+    fixed: HashMap<Option<u32>, Spelling>,
+    numbered: Option<Spelling>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Hints {
+    pub twist: Option<BoneRole>,
+    pub chain: Option<crate::chains::Kind>,
+}
+
+/// Validated, immutable lookup tables. Share by reference across threads.
+/// Exact labels use a hash index. Numbered templates share a byte prefix
+/// tree with suffix lookups at number boundaries.
+#[derive(Debug)]
+pub struct CompiledProfile {
+    definition: NamingProfile,
+    pub(super) legacy: bool,
+    exact: HashMap<String, Vec<NameEvidence>>,
+    prefixes: Vec<Node>,
+    outputs: HashMap<(BoneRole, Option<Side>), Outputs>,
+    protected: HashSet<String>,
+    pub(super) hints: HashMap<BoneRole, Hints>,
+}
+
+fn invalid_text(s: &str) -> bool {
+    s.trim().is_empty() || s.chars().any(char::is_control)
+}
+
+fn valid_key(key: &str) -> bool {
+    !key.is_empty() && key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+}
+
+impl CompiledProfile {
+    /// Display name supplied by the author.
+    pub fn name(&self) -> &str {
+        &self.definition.name
+    }
+    /// Resolved declaration for inspection or as the base of another profile.
+    pub fn definition(&self) -> &NamingProfile {
+        &self.definition
+    }
+
+    fn fold<'a>(&self, s: &'a str) -> Cow<'a, str> {
+        if self.definition.ignore_ascii_case == Some(true)
+            && s.bytes().any(|b| b.is_ascii_uppercase())
+        {
+            Cow::Owned(s.to_ascii_lowercase())
+        } else {
+            Cow::Borrowed(s)
+        }
+    }
+
+    pub(super) fn build(mut profile: NamingProfile) -> Result<Self, ProfileError> {
+        let rules = std::mem::take(&mut profile.bones);
+        let mut this = Self {
+            definition: profile,
+            legacy: false,
+            exact: HashMap::new(),
+            prefixes: vec![Node::default()],
+            outputs: HashMap::new(),
+            protected: HashSet::new(),
+            hints: HashMap::new(),
+        };
+        let p = &this.definition;
+        let (left, right) = p.side.as_ref().map_or(("L", "R"), |s| (&s.left, &s.right));
+
+        if invalid_text(left)
+            || invalid_text(right)
+            || this.fold(left) == this.fold(right)
+            || p.protected
+                .iter()
+                .chain(&p.protected_prefixes)
+                .any(|s| invalid_text(s))
+        {
+            return Err(ProfileError::InvalidProfile(p.name.clone()));
+        }
+        this.protected = p
+            .protected
+            .iter()
+            .map(|s| this.fold(s).into_owned())
+            .collect();
+        let formats = [
+            p.format.center.as_deref().unwrap_or("{name}").to_owned(),
+            p.format
+                .sided
+                .as_deref()
+                .unwrap_or("{name}.{side}")
+                .to_owned(),
+            p.format
+                .center_numbered
+                .as_deref()
+                .unwrap_or("{name} {index}")
+                .to_owned(),
+            p.format
+                .numbered
+                .as_deref()
+                .unwrap_or("{name} {index}.{side}")
+                .to_owned(),
+        ];
+        for (i, text) in formats.iter().enumerate() {
+            pattern(text, "x", (i % 2 == 1).then_some("L"), i >= 2, 0)?;
+        }
+        let sides = [
+            (Some(Side::Left), Some(left.to_owned())),
+            (Some(Side::Right), Some(right.to_owned())),
+        ];
+        for prefix in &p.protected_prefixes {
+            let key = this.fold(prefix);
+            Self::prefix(&mut this.prefixes, &key).reserved = true;
+        }
+        for (key, rule) in &rules {
+            this.add_rule(key, rule, &formats, &sides)?;
+        }
+        this.check_twists()?;
+        this.definition.bones = rules;
+        Ok(this)
+    }
+
+    fn add_rule(
+        &mut self,
+        key: &str,
+        rule: &BoneRule,
+        formats: &[String; 4],
+        sides: &[(Option<Side>, Option<String>)],
+    ) -> Result<(), ProfileError> {
+        let error = |msg| ProfileError::Rule(key.to_owned(), msg);
+        let role = rule.role.as_deref().unwrap_or(key);
+        if !valid_key(role)
+            || !valid_key(key)
+            || invalid_text(&rule.name)
+            || rule.aliases.iter().any(|s| invalid_text(s))
+        {
+            return Err(error("invalid role, key or stem"));
+        }
+        if rule.segment == Some(0)
+            || rule.numbered && rule.segment.is_some()
+            || !rule.numbered && rule.offset != 0
+        {
+            return Err(error("invalid segment or offset"));
+        }
+        let role = BoneRole::new(role);
+        let hints = Hints {
+            twist: rule.twist_of.as_deref().map(BoneRole::new),
+            chain: rule.chain,
+        };
+        if hints.chain.is_some() && hints.twist.is_some()
+            || self
+                .hints
+                .insert(role.clone(), hints.clone())
+                .is_some_and(|h| h != hints)
+        {
+            return Err(error("inconsistent chain or twist semantics"));
+        }
+        let text = rule
+            .pattern
+            .as_ref()
+            .unwrap_or(&formats[rule.sided as usize + 2 * rule.numbered as usize]);
+        let variants = if rule.sided {
+            sides
+        } else {
+            &[(None, None)][..]
+        };
+        let rule_key = BoneRole::new(key);
+        for (side, marker) in variants {
+            let identity = BoneIdentity {
+                role: role.clone(),
+                side: *side,
+                segment: rule.segment,
+            };
+            for (i, name) in std::iter::once(&rule.name).chain(&rule.aliases).enumerate() {
+                let spelling = pattern(text, name, marker.as_deref(), rule.numbered, rule.offset)?;
+                let evidence = NameEvidence {
+                    rule: rule_key.clone(),
+                    alias: i.checked_sub(1),
+                    identity: identity.clone(),
+                };
+                self.insert(evidence, &spelling, rule.numbered);
+                if i == 0 {
+                    let out = self.outputs.entry((role.clone(), *side)).or_default();
+                    let previous = if rule.numbered {
+                        out.numbered.replace(spelling)
+                    } else {
+                        out.fixed.insert(rule.segment, spelling)
+                    };
+                    if previous.is_some() {
+                        return Err(error("duplicate output for this identity"));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+    fn check_twists(&self) -> Result<(), ProfileError> {
+        for (role, side) in self.outputs.keys() {
+            if let Some(base) = &self.hints[role].twist
+                && (!self
+                    .outputs
+                    .get(&(base.clone(), *side))
+                    .is_some_and(|o| o.fixed.contains_key(&None))
+                    || self.hints[base] != Hints::default())
+            {
+                return Err(ProfileError::Rule(
+                    role.as_str().into(),
+                    "twist needs a plain limb on the same side",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn insert(&mut self, evidence: NameEvidence, s: &Spelling, numbered: bool) {
+        let key = self.fold(&s.before);
+        if !numbered {
+            self.exact
+                .entry(key.into_owned())
+                .or_default()
+                .push(evidence);
+            return;
+        }
+        let suffix = self.fold(&s.after).into_owned();
+        Self::prefix(&mut self.prefixes, &key)
+            .endings
+            .entry(suffix)
+            .or_default()
+            .push(Hit {
+                evidence,
+                width: s.width,
+                offset: s.offset,
+            });
+    }
+
+    fn prefix<'a>(nodes: &'a mut Vec<Node>, key: &str) -> &'a mut Node {
+        let mut node = 0;
+        for byte in key.bytes() {
+            let next = nodes.len();
+            node = *nodes[node].next.entry(byte).or_insert(next);
+            if node == next {
+                nodes.push(Node::default())
+            }
+        }
+        &mut nodes[node]
+    }
+
+    // The same traversal checks prefix reservations and numbered templates.
+    // A longer reserved prefix overrides even a successful earlier hit.
+    fn collect_unreserved(&self, key: &str, out: &mut Vec<NameEvidence>) -> bool {
+        let mut node = &self.prefixes[0];
+        for (pos, b) in key.bytes().enumerate() {
+            if node.reserved {
+                return false;
+            }
+            if b.is_ascii_digit() && !node.endings.is_empty() {
+                let tail = &key[pos..];
+                let end = tail.bytes().take(11).take_while(u8::is_ascii_digit).count();
+                if end <= 10
+                    && let Some(hits) = node.endings.get(&tail[end..])
+                    && let Ok(n) = tail[..end].parse::<u32>()
+                {
+                    for hit in hits {
+                        if end < hit.width || (end > hit.width && b == b'0') {
+                            continue;
+                        }
+                        if let Some(segment) = n.checked_add_signed(hit.offset).filter(|v| *v != 0)
+                        {
+                            let mut evidence = hit.evidence.clone();
+                            evidence.identity.segment = Some(segment);
+                            out.push(evidence);
+                        }
+                    }
+                }
+            }
+            let Some(&next) = node.next.get(&b) else {
+                break;
+            };
+            node = &self.prefixes[next];
+        }
+        !node.reserved
+    }
+
+    /// Parse one full label without trimming nonblank text.
+    pub fn parse(&self, label: &str) -> NameResolution {
+        self.explain(label).0
+    }
+
+    /// Return all matching rules in stable identity, rule and alias order.
+    /// Multiple hits for one identity do not make a tie.
+    pub fn explain(&self, label: &str) -> (NameResolution, Vec<NameEvidence>) {
+        if label.trim().is_empty() {
+            return (NameResolution::Unnamed, vec![]);
+        }
+        let normalized;
+        let label = if self.legacy {
+            normalized = crate::names::word(label);
+            &normalized
+        } else {
+            label
+        };
+        let key = self.fold(label);
+        if self.protected.contains(key.as_ref()) {
+            return (NameResolution::Protected, vec![]);
+        }
+        let mut hits = self.exact.get(key.as_ref()).cloned().unwrap_or_default();
+        if !self.collect_unreserved(&key, &mut hits) {
+            return (NameResolution::Protected, vec![]);
+        }
+        hits.sort_unstable_by(|a, b| {
+            (&a.identity, &a.rule, a.alias).cmp(&(&b.identity, &b.rule, b.alias))
+        });
+        let Some(first) = hits.first() else {
+            return (NameResolution::Unknown, hits);
+        };
+        let result = if hits.last().unwrap().identity == first.identity {
+            NameResolution::Recognized(first.identity.clone())
+        } else {
+            let mut ids: Vec<_> = hits.iter().map(|e| e.identity.clone()).collect();
+            ids.dedup();
+            NameResolution::Ambiguous(ids)
+        };
+        (result, hits)
+    }
+
+    /// Emit the preferred spelling only when it parses back to this identity.
+    /// Fixed segments take precedence over a variable numbering rule.
+    pub fn format(&self, id: &BoneIdentity) -> Result<String, FormatError> {
+        let out = self
+            .outputs
+            .get(&(id.role.clone(), id.side))
+            .ok_or(FormatError::Unsupported)?;
+        let name = if let Some(s) = out.fixed.get(&id.segment) {
+            s.before.clone()
+        } else {
+            let s = out.numbered.as_ref().ok_or(FormatError::Segment)?;
+            let n = id
+                .segment
+                .filter(|v| *v != 0)
+                .and_then(|v| u32::try_from(i64::from(v) - i64::from(s.offset)).ok())
+                .ok_or(FormatError::Segment)?;
+            format!("{}{:0width$}{}", s.before, n, s.after, width = s.width)
+        };
+        if self.parse(&name).unique() == Some(id) {
+            Ok(name)
+        } else {
+            Err(FormatError::Conflict)
+        }
+    }
+}

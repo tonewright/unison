@@ -44,7 +44,9 @@ def verify(source, args):
     for profile in [(), ("--release",)]:
         run(source, "cargo", "test", *LOCKED, *profile, "--quiet")
     run(source, "cargo", "clippy", *LOCKED, "--all-targets", "--", "-D", "warnings")
-    run(source, "cargo", "doc", *LOCKED, "--no-deps", RUSTDOCFLAGS="-D warnings")
+    run(source, "cargo", "test", *LOCKED, "--all-features", "--quiet")
+    run(source, "cargo", "clippy", *LOCKED, "--all-features", "--all-targets", "--", "-D", "warnings")
+    run(source, "cargo", "doc", *LOCKED, "--all-features", "--no-deps", RUSTDOCFLAGS="-D warnings")
     for target in package["targets"]:
         if "example" in target["kind"]:
             run(source, "cargo", "run", *LOCKED, "--example", target["name"])

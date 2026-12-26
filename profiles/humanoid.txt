@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: 2026 stringwright
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Includes humanoid spellings adapted from Overtone f1d095b11, overtone-borrow/src/humanoid.rs.
+# role | form | unison | generic | mixamo | rigify | mmd
+# center or sided, optional fixed number or * for variable. Separate aliases with commas.
+hips|center|hips|Hips,Pelvis|Hips|spine|下半身
+spine|center:1|spine 1|Spine|Spine|spine.001|上半身
+spine|center:2|spine 2|Spine1|Spine1|spine.002|上半身2,上半身２
+chest|center|chest|Chest|Spine2|spine.003|上半身3,上半身３
+neck|center|neck|Neck|Neck|spine.004|首
+head|center|head|Head|Head|spine.006|頭
+clavicle|sided|clavicle|Clavicle,Shoulder|Shoulder|shoulder|肩
+upper_arm|sided|upper arm|UpperArm,Arm,Upper_Arm|Arm|upper_arm|腕
+forearm|sided|forearm|Forearm,LowerArm,Lower_Arm|ForeArm|forearm|ひじ
+hand|sided|hand|Hand,Wrist|Hand|hand|手首
+thigh|sided|thigh|Thigh,UpperLeg|UpLeg|thigh|足,足D
+calf|sided|calf|Calf,Shin,LowerLeg|Leg|shin|ひざ,ひざD
+foot|sided|foot|Foot,Ankle|Foot|foot|足首,足首D
+toe|sided|toe|Toe,ToeBase|ToeBase|toe|つま先,足先,足先EX
+thumb|sided:*|thumb|Thumb|HandThumb|thumb|親指
+index|sided:*|index|Index|HandIndex|f_index|人指,人差指
+middle|sided:*|middle|Middle|HandMiddle|f_middle|中指
+ring|sided:*|ring|Ring|HandRing|f_ring|薬指
+pinky|sided:*|pinky|Pinky|HandPinky|f_pinky|小指
+upper_arm_twist|sided:*|upper arm twist|UpperArmTwist|||腕捩
+forearm_twist|sided:*|forearm twist|ForearmTwist|||手捩
+upper_arm_twist|sided:4|||||腕捩
+forearm_twist|sided:4|||||手捩

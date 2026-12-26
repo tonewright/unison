@@ -1,0 +1,180 @@
+# Bone naming profiles
+
+This API is on the development branch. The v0.1.0 pin in the README
+supports the [original matcher](compatibility.md#direct-matcher-limits).
+Existing callers can keep using plain skeletons.
+
+## Choose a convention for each rig
+
+A role identifies the same joint across profiles. For example, `upper_arm`
+on the subject's left can be `mixamorig:LeftArm`, `DEF-upper_arm.L` or
+`BN_L_ArmUpper`. Use any shared role key for a wing, tail or mechanical part.
+Keep distinct meanings in distinct roles even if some tools use the same label.
+
+```rust
+use unison::{Bone, Matcher, Skeleton, Twists, naming::{NamingProfile, profiles}};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let studio = NamingProfile::builder("Studio")
+        .sides("L", "R")
+        .sided_format("BN_{side}_{name}")
+        .bone("upper_arm", "UpperArm")
+        .alias("upper_arm", "ArmUpper")
+        .compile()?;
+
+    let source = Skeleton::new(vec![Bone::named("BN_L_ArmUpper")])?;
+    let target = Skeleton::new(vec![Bone::named("DEF-upper_arm.L")])?;
+    let a = studio.analyze(&source);
+    let b = profiles::rigify().analyze(&target);
+    let matcher = Matcher::from_named(&b);
+    let rows = matcher.correspond_named(&a, &[], Twists::Defer)?;
+    assert_eq!(rows[0].structural_target(), Some(0));
+
+    let meaning = a.rows()[0].resolution.unique().unwrap();
+    assert_eq!(profiles::mixamo().format(meaning)?, "mixamorig:LeftArm");
+    assert_eq!(a.bones()[0].name.as_deref(), Some("BN_L_ArmUpper"));
+    Ok(())
+}
+```
+
+Analyze **both** rigs. A plain skeleton uses a separate historical name
+index. Mixing a plain and an analyzed rig produces no automatic direct
+name matches. Use `profiles::legacy()` on the side that needs historical
+alias recognition. Use `profiles::literal()` on both for exact labels alone.
+
+## Starting points
+
+| Function in `unison::naming::profiles` | Example | Scope |
+| --- | --- | --- |
+| `unison()` | `upper arm.L` | Canonical humanoid spellings |
+| `generic()` | `UpperArm.L` | ASCII case-insensitive, dot-separated sides |
+| `mixamo()` | `mixamorig:LeftArm` | Explicit namespace, English side prefix |
+| `rigify()` | `DEF-upper_arm.L` | Selected deform bones, reserves `MCH-` and `ORG-` |
+| `mmd()` | `左腕`, `右親指0` | Selected Japanese stems with ASCII indices and a zero-based thumb |
+| `literal()` | Any nonblank label | No role inference, side parsing or local chain guard |
+| `legacy()` | `avatar:mixamorig:LeftArm` | Historical normalization followed by the Unison dictionary |
+
+The [shared dictionary](../profiles/humanoid.txt) lists the supported
+stems. These starting points cannot establish the anatomy of every rig.
+For example, Rigify spine numbering varies with spine subdivisions.
+Inspect the actual labels and rest skeleton. Adjust a clone of
+`profile.definition()` before compiling it. The legacy adapter's extra
+normalization is specific to that adapter. Its definition contains the
+output vocabulary only. Plain skeletons retain the full historical
+fallbacks for numbered necks, spines and arbitrary twist labels.
+
+To compare conventions, pass a skeleton, a slice of profile references
+and a minimum number of recognized labels to `naming::detect`. Scores
+count distinct nonblank input strings once each. The report lists
+unique hits, ambiguous labels, protected labels and unknowns. Ties at
+the top, zero hits and insufficient evidence yield no suggestion.
+The application decides whether to use the suggestion.
+
+## Author a profile
+
+The [Studio TOML example](../profiles/studio.toml) includes a custom wing,
+twist and hair strand. Enable the optional `toml` Cargo feature to decode
+text with `NamingProfile::from_toml(text)?`. Then call `compile()?`.
+The host supplies the text and owns storage, resource limits and selection.
+The Rust builder works with the default features.
+
+- Set `version = 1` and a nonblank `name`. Unknown TOML fields fail decoding.
+- Set `extends` to a parent name and use `child.compile_with(&parents)?`.
+  Pass the parent definitions explicitly, including any ancestors.
+  Missing names, repeated registrations and cycles are errors.
+  A child replaces a whole bone rule by key. Formats inherit field by
+  field. Side markers inherit as a pair. Reservations accumulate.
+- `[side]` sets distinct `left` and `right` markers. The defaults are
+  `L` and `R`. `ignore_ascii_case = true` folds ASCII during lookup.
+  Other characters compare exactly. Unknown labels preserve case.
+- `protected` lists whole labels. `protected_prefixes` lists literal
+  prefixes. Both take precedence over matching rules.
+- `[bones.KEY]` defines a `BoneRule`. Keys and roles use ASCII letters,
+  digits and underscores. Stems, aliases and side markers support Unicode.
+  The preferred `name` is used for output. `aliases` are input stems.
+  `sided` defaults to true. Use false for central or unsided joints.
+
+### Templates and indices
+
+| Field under `[format]` | Default |
+| --- | --- |
+| `center` | `{name}` |
+| `sided` | `{name}.{side}` |
+| `center_numbered` | `{name} {index}` |
+| `numbered` | `{name} {index}.{side}` |
+
+Set a rule's `pattern` to override its default. Each applicable field
+appears exactly once. All other text, including namespaces, is literal.
+Templates match the whole label. There are no wildcard or script hooks.
+
+Use `numbered = true` for a variable index. `{index}` accepts decimal
+ASCII numbers without redundant zeros. `{index:02}` uses a minimum width
+of two digits. Widths range from 1 to 10. Separate indices from adjacent
+literal digits. The semantic segment is the written number plus `offset`.
+Use `offset = 1` for zero-based input. Written numbers must fit `u32`
+and semantic segments must be in `1..=u32::MAX`.
+
+To handle an irregular fixed spelling, use a separate key with `role`
+and `segment`, such as `role = "spine"`, `segment = 2`, `sided = false`
+and `name = "Spine1"`. Fixed outputs precede variable numbering.
+The formatter checks every generated name by parsing it back. It reports
+unsupported roles or sides, invalid segments and conflicting spellings.
+
+### Twist, chain and pose semantics
+
+`twist_of` refers to an unnumbered limb role on the same side.
+`Twists::Defer`, `Limb` and `Nearest` retain their existing policies.
+Declare `chain = "hair"`, `"skirt"` or `"cloth"` for locally numbered
+strands. These labels skip direct matching. Chain hints fill unknown
+roles. Caller-supplied body regions and strand kinds take precedence.
+Supply weight evidence as in the [intake guide](intake.md). Protected
+and ambiguous names are boundaries. Supply zero shared mass at a boundary
+and until a new body anchor, or use `Prepared::evidence`.
+
+Use the role keys in the shared dictionary for existing humanoid pose
+operations. Arbitrary roles support matching and renaming. They do not
+create new IK solvers. Explicit bindings are still available.
+
+## Inspect decisions and preview edits
+
+1. Inspect `NamedSkeleton::rows` alongside original `bones()`. Each row
+   has the resolution and matching declaration keys and alias indices.
+   `parse` returns just the resolution. `explain` also returns evidence.
+2. Multiple spellings for one identity agree. Multiple identities for
+   one label stay ambiguous, even if the other rig supports only one.
+   Reserved and ambiguous inputs yield `Gap::NoCandidate` in the existing
+   matcher. Inspect the naming row for the cause. Neither can receive
+   automatic intake fallbacks. Explicit pairs and exclusions still win.
+3. For recognized labels, match equal roles, sides and segments. An exact
+   original spelling wins among otherwise equivalent ordinary candidates.
+   Unknowns match only other identical unknowns by name. Duplicate targets
+   preserve their indices. Hierarchy narrowing remains optional. Weighted
+   intake can separately use positional evidence for eligible unresolved rows.
+4. Use `RenamePlan::from_named` for a cached analysis or `RenamePlan::build`
+   for a one-off preview. `rows` retain originals, proposals and blocking
+   issues. `order` lists safe changes with dependencies first. Cycles,
+   duplicate proposals, occupied destinations and their dependents stay
+   out of that order. Additional host reservations use original indices.
+   The planner compares exact labels within this skeleton. Check host
+   constraints such as case folding, length limits and external references
+   before applying changes. Unison never edits the scene.
+
+Run `cargo run --example naming` for the [complete preview](../examples/naming.rs).
+See [profile fixtures](../tests/naming.rs), [rig integration](../tests/named_rigs.rs)
+and [rename dependencies](../tests/rename.rs).
+
+## Reuse and cost
+
+Compile once per definition. Exact spellings use a hash index. Numbered
+patterns share a prefix tree with suffix lookups at digit boundaries.
+Reserved prefixes use the same tree. Parsing retains all hits and sorts
+them for stable evidence. Detection parses each distinct label once per
+profile. Rename dependency walks are iterative and take expected linear
+time in rows and label bytes after formatting.
+
+`analyze` clones the skeleton once. `analyze_owned` takes ownership of it.
+Reuse the resulting snapshot and target index across previews. Rest edits
+and hierarchy preparation preserve the cached evidence. Reanalyze after
+renaming, reordering or changing a profile. No profile parsing occurs in
+pose evaluation. Run `cargo bench --bench preview` to time source analysis
+and repeated matching separately.

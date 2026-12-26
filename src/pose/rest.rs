@@ -66,7 +66,7 @@ pub fn align(
         if let Some(p) = above[i] {
             below[p].push(i);
         }
-        let word = names::word(target.bones()[t].label().unwrap_or(""));
+        let word = target.pose_word(t);
         if word == "hips"
             && let Some(other) = hips.replace(i)
         {
@@ -79,10 +79,8 @@ pub fn align(
             roots.push(i);
         }
     }
-    let names = source
-        .bones()
-        .iter()
-        .map(|b| names::word(b.label().unwrap_or("")))
+    let names = (0..source.bones().len())
+        .map(|i| source.pose_word(i))
         .collect();
     let mut rig = Rig {
         source,
@@ -131,7 +129,9 @@ pub fn align(
         }
     }
     Ok(Alignment {
-        rig: Skeleton::new(bones).expect("unchanged forest and finite rest"),
+        rig: source
+            .rebuilt(bones)
+            .expect("unchanged forest and finite rest"),
         transforms,
         scale: whole.m[0][0],
     })

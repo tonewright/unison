@@ -1,0 +1,34 @@
+version = 1
+name = "Studio"
+protected_prefixes = ["CTRL_"]
+
+[side]
+left = "L"
+right = "R"
+
+[format]
+sided = "BN_{side}_{name}"
+center = "BN_{name}"
+numbered = "BN_{side}_{name}_{index:02}"
+
+[bones.hips]
+name = "Root"
+sided = false
+
+[bones.upper_arm]
+name = "UpperArm"
+aliases = ["ArmUpper"]
+
+[bones.upper_arm_twist]
+name = "Roll"
+numbered = true
+twist_of = "upper_arm"
+
+[bones.wing_primary]
+name = "WingPrimary"
+numbered = true
+
+[bones.curl]
+name = "Curl"
+numbered = true
+chain = "hair"

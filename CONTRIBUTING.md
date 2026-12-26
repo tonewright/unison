@@ -21,11 +21,13 @@ python scripts/verify.py
 
 The verifier checks dependencies, formatting, compilation, debug and
 release tests, doctests, Clippy, rustdoc and executable examples. It runs
-Cargo offline after the fetch.
+Cargo offline after the fetch. Tests and Clippy also cover the optional
+`toml` feature.
 
 | Change | Additional check |
 | --- | --- |
 | Names, overrides or ancestry | `cargo test --locked --offline --test correspondence` and the [matching fixtures](docs/downstream.md) |
+| [Naming profiles](docs/NAMING.md) | `cargo test --locked --offline --all-features --test naming --test named_rigs --test rename` |
 | Chains or attachment evidence | `cargo test --locked --offline --test weighted --test branches --test intake` |
 | Poses or contacts | `cargo test --locked --offline --test pose` and the [Blender round trip](docs/blender-test.md) when available |
 | Hot loops or allocation | `python scripts/verify.py --bench` and [measurement guidance](docs/PERFORMANCE.md) |

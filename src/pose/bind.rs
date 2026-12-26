@@ -27,7 +27,7 @@ pub fn bindings(
     // Closest matched descendant, distance in edges and whether tied.
     let mut lower = vec![None::<(usize, usize, bool)>; n];
     for &i in source.parent_first.iter().rev() {
-        if roles[i] == Role::Protected {
+        if source.role(i, roles[i]) == Role::Protected {
             continue;
         }
         let Some(p) = source.bones()[i].parent else {
@@ -52,7 +52,7 @@ pub fn bindings(
         if let Some(t) = holders[i] {
             out[i] = Binding::Match(t);
         }
-        if roles[i] == Role::Protected {
+        if source.role(i, roles[i]) == Role::Protected {
             continue;
         }
         let parent = source.bones()[i].parent.and_then(|p| above[p]);
@@ -80,7 +80,7 @@ pub fn bindings(
             continue;
         }
         let label = source.bones()[i].label().unwrap_or("");
-        out[i] = if names::limb(&names::word(label)).is_some() {
+        out[i] = if source.limb_key(i, &source.key(i, label)).is_some() {
             Binding::Twist { below }
         } else {
             // A finite pair of large masses may overflow on addition.
@@ -103,7 +103,7 @@ pub fn limbs(source: &Skeleton, drivers: &[Binding]) -> Result<Vec<Limb>, Error>
     }
     let links: Vec<_> = drivers.iter().copied().map(matched).collect();
     let up = ancestors(source, &links);
-    let name = |i: usize| names::word(source.bones()[i].label().unwrap_or(""));
+    let name = |i: usize| source.pose_word(i);
     let mut out = Vec::new();
     for end in 0..drivers.len() {
         if links[end].is_none() {

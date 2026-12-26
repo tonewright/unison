@@ -16,6 +16,9 @@
 //!    simultaneous point contacts. Reuse a [pose::Workspace] per stream.
 //!    Inspect reports before applying transforms.
 //!
+//! For custom bone conventions, analyze **both** rigs with [naming]
+//! before indexing. Keep the resulting labels and evidence for review.
+//!
 //! Scene evaluation, skinning, file formats and edits belong to callers.
 
 // Exercise the repository examples without embedding repository-relative
@@ -28,10 +31,15 @@ struct Readme;
 #[doc = include_str!("../docs/WORKFLOWS.md")]
 struct Workflows;
 
+#[cfg(doctest)]
+#[doc = include_str!("../docs/NAMING.md")]
+struct Naming;
+
 pub mod chains;
 pub mod intake;
 mod matching;
 mod names;
+pub mod naming;
 pub mod pose;
 mod skeleton;
 

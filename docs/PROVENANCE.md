@@ -11,6 +11,13 @@ The adaptations preserve input indices, report ambiguous matches,
 accept caller-supplied weight summaries and reuse compiled pose plans.
 The source files retain their copyright and license notices.
 
+The [legacy dictionary](../profiles/legacy.txt) retains the imported
+alias rows and Unison's historical tool spellings. The default matcher
+uses the original precedence with indexed lookup. The separate
+[profile vocabulary](../profiles/humanoid.txt) reuses the humanoid
+spellings and defines explicit conventions for opt-in analysis.
+See [profile differences](NAMING.md#starting-points).
+
 ## Sources and comparisons
 
 | Area | Source and comparison |

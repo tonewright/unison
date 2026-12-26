@@ -36,6 +36,8 @@ before converting local transforms or composing alignment with motion.
 | Operation | Owner |
 | --- | --- |
 | Validate hierarchies, match joints and chains, compute retargeting transforms | Unison |
+| Compile [naming profiles](NAMING.md), analyze labels and preview rename conflicts | Unison |
+| Choose conventions, store profile text, rename objects and update references | Application |
 | Read files, evaluate scenes, convert coordinates and apply edits | Application or format adapter |
 | Calculate weight summaries, select thresholds and supply attachment votes | Application |
 | Project, fill and smooth weights or deform vertices | Geometry and skinning library such as [Contour](https://github.com/tonewright/contour) |

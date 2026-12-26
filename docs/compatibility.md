@@ -23,6 +23,9 @@ and excluded rows out of those groups.
 
 ## Direct matcher limits
 
+These rules describe plain skeletons. See [naming profiles](NAMING.md) for
+the opt-in interpretation of author-defined roles and labels.
+
 | Case | Current rule |
 | --- | --- |
 | Ordinary labels | Compare nonblank original names exactly, then canonical aliases on both rigs. Preserve duplicate targets at the best rule in index order. The host must remove local group or palette identifiers before matching. |

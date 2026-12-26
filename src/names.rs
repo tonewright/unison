@@ -4,68 +4,47 @@
 //! Tool spellings adapted from Overtone f1d095b11, overtone-borrow/src/humanoid.rs.
 //! Canonical spellings are protected locally so no host vocabulary is required.
 
-struct Row {
-    word: &'static str,
-    names: &'static [&'static str],
+use std::{
+    collections::{HashMap, HashSet},
+    sync::OnceLock,
+};
+
+type Aliases = HashMap<&'static str, &'static str>;
+#[derive(Default)]
+struct Dictionary {
+    canonical: [HashSet<&'static str>; 2],
+    aliases: [Aliases; 2],
+    imports: [Aliases; 2],
+    mixamo: [Aliases; 2],
 }
-
-const fn row(word: &'static str, names: &'static [&'static str]) -> Row {
-    Row { word, names }
+fn dictionary() -> &'static Dictionary {
+    static DATA: OnceLock<Dictionary> = OnceLock::new();
+    DATA.get_or_init(|| {
+        let mut d = Dictionary::default();
+        for row in include_str!("../profiles/legacy.txt")
+            .lines()
+            .filter(|s| !s.starts_with('#'))
+        {
+            let mut cells = row.split('|');
+            let group = cells.next().unwrap();
+            let word = cells.next().unwrap();
+            let side = usize::from(group.ends_with("side") || group == "sided");
+            let index = match group {
+                "middle" | "sided" => {
+                    d.canonical[side].insert(word);
+                    &mut d.aliases[side]
+                }
+                "import_center" | "import_side" => &mut d.imports[side],
+                "mix_center" | "mix_side" => &mut d.mixamo[side],
+                _ => unreachable!("unknown legacy group"),
+            };
+            for alias in cells {
+                assert!(index.insert(alias, word).is_none());
+            }
+        }
+        d
+    })
 }
-
-const MIDDLE: [Row; 6] = [
-    row("hips", &["下半身", "lowerbody"]),
-    row("spine 1", &["上半身", "upperbody"]),
-    row("spine 2", &["上半身2", "upperbody2"]),
-    row("chest", &["上半身3", "upperbody3"]),
-    row("neck", &["首", "neck"]),
-    row("head", &["頭", "head"]),
-];
-
-const SIDED: [Row; 31] = [
-    row("clavicle", &["肩", "shoulder"]),
-    row("upper arm", &["腕", "arm"]),
-    row("forearm", &["ひじ", "elbow"]),
-    row("hand", &["手首", "wrist"]),
-    row("upper arm twist 1", &["腕捩1", "armtwist1"]),
-    row("upper arm twist 2", &["腕捩2", "armtwist2"]),
-    row("upper arm twist 3", &["腕捩3", "armtwist3"]),
-    row("upper arm twist 4", &["腕捩", "armtwist"]),
-    row("forearm twist 1", &["手捩1", "handtwist1"]),
-    row("forearm twist 2", &["手捩2", "handtwist2"]),
-    row("forearm twist 3", &["手捩3", "handtwist3"]),
-    row("forearm twist 4", &["手捩", "handtwist"]),
-    row("thigh", &["足", "足d", "leg", "legd"]),
-    row("calf", &["ひざ", "ひざd", "knee", "kneed"]),
-    row("foot", &["足首", "足首d", "ankle", "ankled"]),
-    row(
-        "toe",
-        &[
-            "足先ex",
-            "足先",
-            "つま先",
-            "toe",
-            "toetip",
-            "legtip",
-            "legtipex",
-        ],
-    ),
-    row("thumb 1", &["親指0", "thumb0"]),
-    row("thumb 2", &["親指1", "thumb1"]),
-    row("thumb 3", &["親指2", "thumb2"]),
-    row("index 1", &["人指1", "人差指1", "indexfinger1"]),
-    row("index 2", &["人指2", "人差指2", "indexfinger2"]),
-    row("index 3", &["人指3", "人差指3", "indexfinger3"]),
-    row("middle 1", &["中指1", "middlefinger1"]),
-    row("middle 2", &["中指2", "middlefinger2"]),
-    row("middle 3", &["中指3", "middlefinger3"]),
-    row("ring 1", &["薬指1", "ringfinger1"]),
-    row("ring 2", &["薬指2", "ringfinger2"]),
-    row("ring 3", &["薬指3", "ringfinger3"]),
-    row("pinky 1", &["小指1", "littlefinger1"]),
-    row("pinky 2", &["小指2", "littlefinger2"]),
-    row("pinky 3", &["小指3", "littlefinger3"]),
-];
 
 pub(crate) fn sided(name: &str) -> (&str, &'static str) {
     let ending = |suffix: &str, side| name.strip_suffix(suffix).map(|base| (base, side));
@@ -103,43 +82,26 @@ fn imported(name: &str) -> Option<(&'static str, &'static str)> {
     let leaf = leaf.strip_prefix("DEF-").unwrap_or(leaf);
     let (base, suffix) = sided(leaf);
     let lower = base.to_ascii_lowercase();
+    let lookup = |stem: &str, side: usize| {
+        let d = dictionary();
+        if mixamo && let Some(word) = d.mixamo[side].get(stem) {
+            return Some(*word);
+        }
+        d.imports[side].get(stem).copied()
+    };
     let (stem, side) = if suffix.is_empty() {
         if let Some(stem) = lower.strip_prefix("left") {
             (stem, ".L")
         } else if let Some(stem) = lower.strip_prefix("right") {
             (stem, ".R")
         } else {
-            return Some((
-                match lower.as_str() {
-                    "hips" | "pelvis" => "hips",
-                    "spine" if mixamo => "spine 1",
-                    "spine1" if mixamo => "spine 2",
-                    "spine2" if mixamo => "chest",
-                    "neck" => "neck",
-                    "head" => "head",
-                    "chest" => "chest",
-                    _ => return None,
-                },
-                "",
-            ));
+            return Some((lookup(&lower, 0)?, ""));
         }
     } else {
         (lower.as_str(), suffix)
     };
     let stem = stem.trim_start_matches(['_', ' ']);
-    let word = match stem {
-        "shoulder" | "clavicle" => "clavicle",
-        "arm" | "upperarm" | "upper_arm" | "upper arm" => "upper arm",
-        "forearm" | "lowerarm" | "lower_arm" | "lower arm" => "forearm",
-        "hand" | "wrist" => "hand",
-        "upleg" | "upperleg" | "upper_leg" | "thigh" => "thigh",
-        "leg" if mixamo => "calf",
-        "lowerleg" | "lower_leg" | "calf" | "shin" => "calf",
-        "foot" | "ankle" => "foot",
-        "toebase" | "toe" => "toe",
-        _ => return None,
-    };
-    Some((word, side))
+    Some((lookup(stem, 1)?, side))
 }
 
 /// Read side evidence without allocating a canonical label on each
@@ -157,8 +119,9 @@ pub(crate) fn side(name: &str) -> &'static str {
 /// zero-based tool spelling "thumb1.L" before removing spaces.
 pub(crate) fn word(name: &str) -> String {
     let (base, side) = sided(name);
-    let rows: &[Row] = if side.is_empty() { &MIDDLE } else { &SIDED };
-    if rows.iter().any(|r| r.word == base) {
+    let d = dictionary();
+    let index = usize::from(!side.is_empty());
+    if d.canonical[index].contains(base) {
         return format!("{base}{side}");
     }
     if let Some((word, side)) = imported(name) {
@@ -169,11 +132,8 @@ pub(crate) fn word(name: &str) -> String {
         .filter(|c| !matches!(c, ' ' | '_'))
         .map(narrow)
         .collect();
-    match rows
-        .iter()
-        .find(|row| row.names.contains(&spelled.as_str()))
-    {
-        Some(row) => format!("{}{side}", row.word),
+    match d.aliases[index].get(spelled.as_str()) {
+        Some(word) => format!("{word}{side}"),
         // Use the same side spelling for both the twist and its limb, even
         // for numbers and limbs outside the tool alias rows.
         None if base.contains(" twist ") => format!("{base}{side}"),
@@ -215,14 +175,12 @@ mod tests {
 
     #[test]
     fn tool_spellings_round_trip_through_canonical_names() {
-        for (rows, side) in [(&MIDDLE[..], ""), (&SIDED[..], ".L"), (&SIDED[..], ".R")] {
-            for row in rows {
-                let expected = format!("{}{side}", row.word);
+        for (index, side) in [(0, ""), (1, ".L"), (1, ".R")] {
+            for (alias, canonical) in &dictionary().aliases[index] {
+                let expected = format!("{canonical}{side}");
                 assert_eq!(word(&expected), expected);
-                for alias in row.names {
-                    let input = format!("{alias}{side}");
-                    assert_eq!(word(&input), expected, "{input}");
-                }
+                let input = format!("{alias}{side}");
+                assert_eq!(word(&input), expected, "{input}");
             }
         }
     }

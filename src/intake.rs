@@ -8,7 +8,7 @@ use crate::chains::{
     Chain, ChainError, Chains, Evidence, Limits, Mapping, Mode, PathChoice, Proposal, Review, Role,
     Status,
 };
-use crate::{Choice, Gap, MatchError, Matcher, Outcome, Reason, Skeleton, Twists, names};
+use crate::{Choice, Gap, MatchError, Matcher, Outcome, Reason, Skeleton, Twists};
 use std::fmt;
 mod hierarchy;
 mod reach;
@@ -180,10 +180,6 @@ struct Positions {
     missing: Vec<&'static str>,
 }
 
-fn side(rig: &Skeleton, i: usize) -> &'static str {
-    rig.bones()[i].label().map_or("", names::side)
-}
-
 impl Positions {
     fn nearest(
         &self,
@@ -193,7 +189,7 @@ impl Positions {
         i: usize,
         radius: f64,
     ) -> Result<Option<(usize, f64)>, Issue> {
-        let s = side(source, i);
+        let s = source.side(i);
         let compatible = |t: &str| s.is_empty() || t.is_empty() || s == t;
         if self.missing.iter().any(|t| compatible(t)) {
             return Err(Issue::Gap(Gap::MissingHead));
@@ -266,9 +262,9 @@ impl<'a> Intake<'a> {
         }
         let analysis = Chains::analyze(target, rows, rules.weights)?;
         let mut positions = [Positions::default(), Positions::default()];
-        let sides: Vec<_> = (0..rows.len()).map(|i| side(target, i)).collect();
+        let sides: Vec<_> = (0..rows.len()).map(|i| target.side(i)).collect();
         for (i, row) in rows.iter().enumerate() {
-            if row.role == Role::Protected {
+            if target.role(i, row.role) == Role::Protected {
                 continue;
             }
             let index = &mut positions[matches!(row.role, Role::Body(_)) as usize];
@@ -386,7 +382,7 @@ impl<'a> Intake<'a> {
         let mut result = vec![Decision::Excluded; rows.len()];
         for &i in &source.parent_first {
             let link = links[i].take();
-            let own = self.own(source, i, rows[i].role, &direct[i], link);
+            let own = self.own(source, i, source.role(i, rows[i].role), &direct[i], link);
             result[i] = match own {
                 Ok(decision) => decision,
                 Err(gap) => inherit(source.bones()[i].parent, &result, gap),

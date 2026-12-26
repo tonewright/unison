@@ -24,6 +24,44 @@ fn rig(target: bool) -> Skeleton {
     .unwrap()
 }
 
+fn profiled(n: u32) {
+    use unison::naming::{BoneRule, NamingProfile};
+    let definition = |prefix: &str| {
+        NamingProfile::builder(prefix).rule(
+            "joint",
+            BoneRule {
+                numbered: true,
+                ..BoneRule::new(prefix)
+            },
+        )
+    };
+    let src = definition("J").compile().unwrap();
+    let dst = definition("Bone").compile().unwrap();
+    let rig = |prefix: &str| {
+        Skeleton::new(
+            (1..=n)
+                .map(|i| Bone::named(format!("{prefix} {i}.L")))
+                .collect(),
+        )
+        .unwrap()
+    };
+    let a = rig("J");
+    let b = dst.analyze_owned(rig("Bone"));
+    let setup = median(16384 / n, || {
+        black_box(src.analyze(black_box(&a)));
+    });
+    let named = src.analyze_owned(a);
+    let matcher = Matcher::from_named(&b);
+    let preview = median(131072 / n, || {
+        black_box(
+            matcher
+                .correspond_named(black_box(&named), &[], Twists::Defer)
+                .unwrap(),
+        );
+    });
+    println!("{n} numbered aliases, source analysis {setup:?}, cached preview {preview:?}");
+}
+
 fn main() {
     let one_shot = median(500, || {
         let a = rig(black_box(false));
@@ -43,4 +81,6 @@ fn main() {
     println!(
         "256 joints, median of seven batches. With construction {one_shot:?}, reused target {preview:?}"
     );
+    profiled(256);
+    profiled(4096);
 }

@@ -70,6 +70,7 @@ impl std::error::Error for SkeletonError {}
 #[derive(Clone, Debug, PartialEq)]
 pub struct Skeleton {
     bones: Vec<Bone>,
+    pub(crate) naming: Option<std::sync::Arc<(String, Vec<crate::naming::NameRow>)>>,
     pub(crate) parent_first: Vec<usize>,
 }
 
@@ -119,7 +120,21 @@ impl Skeleton {
         Ok(Self {
             bones,
             parent_first,
+            naming: None,
         })
+    }
+
+    // Parent and rest edits preserve row order and all names.
+    pub(crate) fn rebuilt(&self, bones: Vec<Bone>) -> Result<Self, SkeletonError> {
+        debug_assert!(
+            self.bones
+                .iter()
+                .map(|b| &b.name)
+                .eq(bones.iter().map(|b| &b.name))
+        );
+        let mut rig = Self::new(bones)?;
+        rig.naming.clone_from(&self.naming);
+        Ok(rig)
     }
 
     /// Original rows, in input order.

@@ -19,6 +19,14 @@ tie. Hierarchy narrowing is optional because some imports omit parents.
 Use explicit choices for author decisions. See [matching rules](docs/compatibility.md#direct-matcher-limits)
 and [matching fixtures](docs/downstream.md#reading-the-fixtures).
 
+## Keep spelling separate from identity
+
+Authors can use different labels for the same role and identical labels
+for unrelated roles. [Naming profiles](docs/NAMING.md) resolve labels on
+each rig independently. The matcher compares roles, sides and segments.
+Keeping original names makes exact ties and rename conflicts reviewable.
+Existing callers keep the [plain matcher](docs/compatibility.md#direct-matcher-limits).
+
 ## Separate recognition from edits
 
 Weight summaries and attachment votes are sufficient for chain analysis.
