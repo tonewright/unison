@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 pub mod chains;
+pub mod intake;
 mod matching;
 mod names;
 mod skeleton;

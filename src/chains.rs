@@ -126,7 +126,7 @@ impl std::error::Error for ChainError {}
 #[derive(Debug)]
 pub struct Chains<'a> {
     pub(crate) rig: &'a Skeleton,
-    groups: Vec<Chain>,
+    pub(crate) groups: Vec<Chain>,
     // Position of each non-body row in its own group. Parent lookups stay
     // constant-time even if members of several forks are interleaved.
     slot: Vec<usize>,
