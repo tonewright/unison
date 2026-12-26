@@ -48,6 +48,16 @@ pub(super) struct Window {
 }
 
 impl TargetPath {
+    pub(super) fn selected(rig: &Chains<'_>, group: &Chain, tip: usize) -> Option<Self> {
+        let shape = rig.shape(group).ok()?;
+        let members = shape.path(tip)?;
+        let depth = members
+            .iter()
+            .map(|&j| shape.distances[rig.slot[j]])
+            .collect();
+        Some(Self::Single { members, depth })
+    }
+
     pub(super) fn new(rig: &Chains<'_>, group: &Chain) -> Result<Self, Review> {
         let (depth, longest) = lengths(rig, group)?;
         let n = depth.len();

@@ -92,6 +92,17 @@ pub struct Proposal {
 
 type Point = [f64; 3];
 
+/// Select one complete longest target path for a free source strand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PathChoice {
+    /// Eligible source hair or skirt root.
+    pub source: usize,
+    /// Free target root of the same kind and region.
+    pub target: usize,
+    /// Original target row at the end of one longest path.
+    pub tip: usize,
+}
+
 fn head(rig: &Skeleton, i: usize) -> Result<Point, Review> {
     rig.bones()[i]
         .rest
@@ -263,10 +274,27 @@ impl Chains<'_> {
     /// use aligned metre-space frames. An invalid drop ratio fails the call.
     /// No direct correspondences or weights are modified.
     pub fn suggest(&self, target: &Chains<'_>, mode: Mode) -> Result<Vec<Proposal>, ChainError> {
+        self.suggest_with_paths(target, mode, &[])
+    }
+
+    /// As in [Self::suggest], with explicit root and tip choices before
+    /// automatic angle selection. Midpoints can still tie within a path.
+    pub fn suggest_with_paths(
+        &self,
+        target: &Chains<'_>,
+        mode: Mode,
+        choices: &[PathChoice],
+    ) -> Result<Vec<Proposal>, ChainError> {
         if let Mode::Intake { min_drop } = mode
             && !(0.0..=1.0).contains(&min_drop)
         {
             return Err(ChainError::Limits);
+        }
+        let mut selections = HashMap::new();
+        for &choice in choices {
+            if selections.insert(choice.source, choice).is_some() {
+                return Err(ChainError::Path(choice.source));
+            }
         }
         let mut regions = HashMap::<_, Vec<_>>::new();
         for group in target.groups().iter().filter(|g| g.status == Status::Free) {
@@ -290,30 +318,50 @@ impl Chains<'_> {
                 }
             };
             let resolved = kind.as_ref().ok().copied();
-            let mapping = kind.and_then(|k| match k {
-                Kind::Cloth if mode == Mode::Declared => Err(Review::Deferred),
-                Kind::Cloth => {
-                    let anchor = head(self.rig, group.anchor.ok_or(Review::Geometry)?)?;
-                    let joints = group
-                        .members
-                        .iter()
-                        .map(|&source| Joint {
-                            source,
-                            target: head(self.rig, source).and_then(|at| {
-                                let (best, _) = nearer(target.rig, targets, at, anchor, true)?;
-                                best.pick(Comparison::Cloth)
-                            }),
-                        })
-                        .collect();
-                    Ok(Mapping::Cloth(joints))
-                }
-                _ => swing(self, group, target, targets, k),
-            });
+            let mapping = if let Some(choice) = selections.remove(&group.root) {
+                let invalid = ChainError::Path(group.root);
+                let chosen = targets
+                    .iter()
+                    .find(|t| {
+                        t.group.root == choice.target
+                            && t.kind != Kind::Cloth
+                            && Some(t.kind) == resolved
+                    })
+                    .ok_or(invalid)?;
+                let path = TargetPath::selected(target, chosen.group, choice.tip).ok_or(invalid)?;
+                path.links(self, group).map(|joints| Mapping::Swing {
+                    root: choice.target,
+                    joints,
+                })
+            } else {
+                kind.and_then(|k| match k {
+                    Kind::Cloth if mode == Mode::Declared => Err(Review::Deferred),
+                    Kind::Cloth => {
+                        let anchor = head(self.rig, group.anchor.ok_or(Review::Geometry)?)?;
+                        let joints = group
+                            .members
+                            .iter()
+                            .map(|&source| Joint {
+                                source,
+                                target: head(self.rig, source).and_then(|at| {
+                                    let (best, _) = nearer(target.rig, targets, at, anchor, true)?;
+                                    best.pick(Comparison::Cloth)
+                                }),
+                            })
+                            .collect();
+                        Ok(Mapping::Cloth(joints))
+                    }
+                    _ => swing(self, group, target, targets, k),
+                })
+            };
             out.push(Proposal {
                 root: group.root,
                 kind: resolved,
                 mapping,
             });
+        }
+        if let Some(&root) = selections.keys().min() {
+            return Err(ChainError::Path(root));
         }
         Ok(out)
     }

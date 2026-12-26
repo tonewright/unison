@@ -620,3 +620,66 @@ fn indexed_proximity_agrees_with_a_full_three_dimensional_scan() {
         }
     }
 }
+
+#[test]
+fn choose_a_complete_target_path_with_original_indices_and_no_mask_bypass() {
+    use unison::chains::{ChainError, PathChoice};
+    let (b, t) = rig(&[
+        NECK,
+        HEAD,
+        TARGET[2],
+        TARGET[3],
+        ("hair 1.3", Some(3), 0.25, 0.75, HAIR),
+        ("hair 1.4", Some(2), 0.25, 0.75, HAIR),
+        ("hair 1.5", Some(2), 0.25, 1., HAIR),
+    ]);
+    let (a, rows) = rig(&[
+        NECK,
+        HEAD,
+        ("hair 2.1", Some(1), 0.25, 1.25, HAIR),
+        ("hair 2.2", Some(2), 0.25, 1., HAIR),
+        ("hair 2.3", Some(3), 0.25, 0.75, HAIR),
+    ]);
+    let intake = Intake::new(&b, &t, RULES).unwrap();
+    let plan = intake.prepare(&a, &[]).unwrap();
+    let path = PathChoice {
+        source: 2,
+        target: 2,
+        tip: 4,
+    };
+    assert_eq!(
+        plan.resolve(&rows).unwrap().rows[4],
+        Decision::Review(Issue::Position(vec![4, 5]))
+    );
+    let chosen = plan.resolve_with_paths(&rows, &[path]).unwrap();
+    assert_eq!(chosen.rows[3], hit(3, Method::SelectedPath(4)));
+    assert_eq!(chosen.rows[4], hit(4, Method::SelectedPath(4)));
+    let other = intake
+        .resolve_with_paths(&a, &rows, &[], &[PathChoice { tip: 5, ..path }])
+        .unwrap();
+    assert_eq!(other.rows[4], hit(5, Method::SelectedPath(5)));
+    assert_eq!(other.rows[3], Decision::Review(Issue::Chain(2)));
+    for bad in [
+        vec![path, path],
+        vec![PathChoice { tip: 6, ..path }],
+        vec![PathChoice { target: 3, ..path }],
+        vec![PathChoice { tip: 3, ..path }],
+    ] {
+        assert_eq!(
+            plan.resolve_with_paths(&rows, &bad),
+            Err(Error::Chains(ChainError::Path(2)))
+        );
+    }
+    for choice in [
+        Choice::Exclude(3),
+        Choice::Pair {
+            source: 3,
+            target: 1,
+        },
+    ] {
+        assert_eq!(
+            intake.resolve_with_paths(&a, &rows, &[choice], &[path]),
+            Err(Error::Chains(ChainError::Path(2)))
+        );
+    }
+}

@@ -302,12 +302,21 @@ impl Prepared<'_, '_> {
     /// Resolve on this view. Folded joints mirror the representative's
     /// decision and contribute no extra mass to the analysis.
     pub fn resolve(&self, rows: &[Evidence]) -> Result<Resolution, Error> {
+        self.resolve_with_paths(rows, &[])
+    }
+
+    /// Resolve on this view with explicit path choices in original indices.
+    pub fn resolve_with_paths(
+        &self,
+        rows: &[Evidence],
+        paths: &[PathChoice],
+    ) -> Result<Resolution, Error> {
         for (i, &rep) in self.representatives.iter().enumerate() {
             if i != rep && rows.get(i).is_some_and(|r| r.mass != 0. || r.shared != 0.) {
                 return Err(ChainError::Evidence(i).into());
             }
         }
-        let mut out = self.intake.finish(&self.rig, rows, &self.direct)?;
+        let mut out = self.intake.finish(&self.rig, rows, &self.direct, paths)?;
         for (i, &rep) in self.representatives.iter().enumerate() {
             if i != rep {
                 out.rows[i] = out.rows[rep].clone();

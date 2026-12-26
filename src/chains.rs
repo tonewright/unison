@@ -6,7 +6,7 @@
 
 use crate::Skeleton;
 mod compare;
-pub use compare::{Comparison, Joint, Mapping, Mode, Proposal, Review, Shape};
+pub use compare::{Comparison, Joint, Mapping, Mode, PathChoice, Proposal, Review, Shape};
 use std::fmt;
 
 /// A declared or inferred strand type.
@@ -107,6 +107,8 @@ pub enum ChainError {
     Evidence(usize),
     /// Nonfinite total at this group's root.
     Overflow(usize),
+    /// Source root of a repeated, invalid or ineligible path selection.
+    Path(usize),
 }
 
 impl fmt::Display for ChainError {
@@ -116,6 +118,7 @@ impl fmt::Display for ChainError {
             Self::Limits => f.write_str("invalid chain thresholds"),
             Self::Evidence(i) => write!(f, "inconsistent weight evidence at joint {i}"),
             Self::Overflow(i) => write!(f, "weight sum overflow at root {i}"),
+            Self::Path(i) => write!(f, "invalid target path for source root {i}"),
         }
     }
 }

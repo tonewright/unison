@@ -5,7 +5,8 @@
 //! f1d095b11, overtone-borrow/src/paired.rs (taken and hers).
 
 use crate::chains::{
-    Chain, ChainError, Chains, Evidence, Limits, Mapping, Mode, Proposal, Review, Role, Status,
+    Chain, ChainError, Chains, Evidence, Limits, Mapping, Mode, PathChoice, Proposal, Review, Role,
+    Status,
 };
 use crate::{Choice, Gap, MatchError, Matcher, Outcome, Reason, Skeleton, Twists, names};
 use std::fmt;
@@ -84,6 +85,8 @@ pub enum Method {
     Position,
     /// Fraction along a hair or skirt path.
     Swing,
+    /// Explicit path selection, identified by original target tip.
+    SelectedPath(usize),
     /// Nearest eligible cloth joint.
     Cloth,
     /// Original source row with its own match, skipping inherited links.
@@ -315,8 +318,21 @@ impl<'a> Intake<'a> {
         rows: &[Evidence],
         choices: &[Choice],
     ) -> Result<Resolution, Error> {
+        self.resolve_with_paths(source, rows, choices, &[])
+    }
+
+    /// Select a coherent path for each specified strand. Validate paths
+    /// after explicit joint choices. A selected path takes precedence over
+    /// positional fallback for its eligible members.
+    pub fn resolve_with_paths(
+        &self,
+        source: &Skeleton,
+        rows: &[Evidence],
+        choices: &[Choice],
+        paths: &[PathChoice],
+    ) -> Result<Resolution, Error> {
         let direct = self.direct(source, choices)?;
-        self.finish(source, rows, &direct)
+        self.finish(source, rows, &direct, paths)
     }
 
     fn direct(&self, source: &Skeleton, choices: &[Choice]) -> Result<Vec<Outcome>, Error> {
@@ -334,6 +350,7 @@ impl<'a> Intake<'a> {
         source: &Skeleton,
         rows: &[Evidence],
         direct: &[Outcome],
+        paths: &[PathChoice],
     ) -> Result<Resolution, Error> {
         let mut analysis = Chains::analyze(source, rows, self.rules.weights)?;
         let mut mine = vec![false; rows.len()];
@@ -357,12 +374,15 @@ impl<'a> Intake<'a> {
         } else {
             &self.target
         };
-        let proposals = analysis.suggest(
+        let proposals = analysis.suggest_with_paths(
             target,
             Mode::Intake {
                 min_drop: self.rules.min_drop,
             },
+            paths,
         )?;
+        let selected: std::collections::HashMap<_, _> =
+            paths.iter().map(|p| (p.source, p.tip)).collect();
         let mut links = vec![None; rows.len()];
         for (group, p) in analysis
             .groups
@@ -392,6 +412,9 @@ impl<'a> Intake<'a> {
                 if let Some((link, root)) = links[i] {
                     match link {
                         Ok((target, method)) => {
+                            let method = selected
+                                .get(&root)
+                                .map_or(method, |&tip| Method::SelectedPath(tip));
                             return Decision::Match {
                                 target,
                                 method,
@@ -442,6 +465,11 @@ impl<'a> Intake<'a> {
                     gap: gap @ (Gap::MissingHead | Gap::DistanceOverflow),
                     ..
                 } => Decision::Review(Issue::Gap(*gap)),
+                Outcome::Unresolved { gap, .. }
+                    if links[i].is_some_and(|(_, root)| selected.contains_key(&root)) =>
+                {
+                    unresolved(*gap)
+                }
                 Outcome::Unresolved { gap, .. } => match rows[i].role {
                     Role::Unknown => unresolved(*gap),
                     Role::Protected => Decision::Review(Issue::Gap(*gap)),
