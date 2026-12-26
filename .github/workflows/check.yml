@@ -1,0 +1,66 @@
+name: Check Unison
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+  GIT_TERMINAL_PROMPT: "0"
+
+jobs:
+  library:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          # Linux also needs the released commit for the separate consumer.
+          fetch-depth: ${{ runner.os == 'Linux' && '0' || '1' }}
+      - run: rustup show active-toolchain
+      - run: cargo fetch --locked
+      - name: Verify the committed archive and build a consumer
+        if: runner.os == 'Linux'
+        run: python3 scripts/verify.py --archive
+      - name: Verify the working tree
+        if: runner.os == 'Windows'
+        run: python scripts/verify.py
+      - name: Fetch the pinned consumer dependencies
+        if: runner.os == 'Linux'
+        working-directory: checks/maestro-030
+        # Resolve only the private Unison URL from the full checkout.
+        # Cargo still verifies the Git revision recorded in the lockfile.
+        env:
+          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: url.file://${{ github.workspace }}.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/tonewright/unison
+        run: cargo fetch --locked
+      - name: Check the released API and shared Contour types
+        if: runner.os == 'Linux'
+        working-directory: checks/maestro-030
+        run: |
+          cargo tree --locked --offline -i contour-math
+          cargo fmt --check
+          cargo clippy --locked --offline --all-targets -- -D warnings
+          cargo test --locked --offline
+          cargo run --locked --offline --bin consumers
+      - name: Run synthetic benchmarks
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
+        run: cargo bench --locked --offline --benches

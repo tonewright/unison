@@ -7,14 +7,13 @@ distinct `contour-math` packages even though both report version 0.1.0.
 
 | Library | Verified Git revision |
 | --- | --- |
-| [Unison](https://github.com/tonewright/unison) | `e0bc5cab6787c321244c1404dfc51a58133d225b` |
+| [Unison](https://github.com/tonewright/unison) | `15ab2f6b1299340c6db09b887c4f83d0374ea4d1` |
 | [Contour](https://github.com/tonewright/contour) math and skin | `bd59b3a6f84f0dcda20d31dd82c4e67c1fcaf96c` |
 
-The [downstream check](../checks/maestro-030/Cargo.toml) pins the Unison
-library commit on `codex/maestro-030-evidence` and the commit behind
-Contour's public annotated `v0.1.0` tag. Both fetched from an empty
-Cargo cache. Before distribution, retain a durable private ref for
-Unison and repeat the check on authorized CI.
+The [downstream check](../checks/maestro-030/Cargo.toml) pins the commits
+behind the two annotated `v0.1.0` tags. CI fetches the private Unison
+revision from the full checkout and Contour from GitHub. To check
+remote access independently, run the commands below in a fresh environment.
 
 ## Reproduce the downstream build
 

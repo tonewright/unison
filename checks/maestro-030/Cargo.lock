@@ -15,7 +15,7 @@ source = "git+https://github.com/tonewright/contour?rev=bd59b3a6f84f0dcda20d31dd
 [[package]]
 name = "unison"
 version = "0.1.0"
-source = "git+https://github.com/tonewright/unison?rev=e0bc5cab6787c321244c1404dfc51a58133d225b#e0bc5cab6787c321244c1404dfc51a58133d225b"
+source = "git+https://github.com/tonewright/unison?rev=15ab2f6b1299340c6db09b887c4f83d0374ea4d1#15ab2f6b1299340c6db09b887c4f83d0374ea4d1"
 dependencies = [
  "contour-math",
 ]
