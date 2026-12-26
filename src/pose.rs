@@ -108,6 +108,7 @@ pub struct Plan {
     drivers: Vec<Driver>,
     goals: Vec<Goal>,
     targets: usize,
+    required: Vec<usize>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -192,7 +193,7 @@ impl Plan {
 
         // Verify each helper actually lies on the path to its indicated
         // lower match. A parent-first order need not be a DFS interval.
-        let (enter, exit) = intervals(source);
+        let intervals = std::cell::OnceCell::new();
         for &i in &source.parent_first {
             let invalid = Error::Binding(i);
             let dir = |v| unit(v).ok_or(invalid);
@@ -209,6 +210,7 @@ impl Plan {
                     axis,
                 } if parent[i].is_some() => Driver::Chain(check(t)?, check(reference)?, dir(axis)?),
                 Binding::Helper { below, .. } | Binding::Twist { below } => {
+                    let (enter, exit) = intervals.get_or_init(|| self::intervals(source));
                     let a = above[i].ok_or(invalid)?;
                     let t = links
                         .get(below)
@@ -249,6 +251,24 @@ impl Plan {
             };
         }
         let (goals, again) = reach::compile(source, target, limbs, &links, &above)?;
+        // A small accessory can be driven by a handful of rows of a large
+        // rig. Read each referenced target once, including chain references.
+        let mut used = vec![false; targets];
+        for &driver in &drivers {
+            match driver {
+                Driver::Match(t) | Driver::Between(t, ..) => used[t] = true,
+                Driver::Chain(t, r, _) => {
+                    used[t] = true;
+                    used[r] = true;
+                }
+                Driver::Ride | Driver::Hang(_) => (),
+            }
+        }
+        let required = used
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &read)| read.then_some(i))
+            .collect();
         Ok(Self {
             order: source.parent_first.clone(),
             again,
@@ -258,6 +278,7 @@ impl Plan {
             drivers,
             goals,
             targets,
+            required,
         })
     }
 
@@ -275,6 +296,7 @@ impl Plan {
 
     /// One absolute rest-to-now delta per target, in shared model space.
     /// Missing rows use parent motion. Output maps aligned source rest to now.
+    /// Only referenced target rows are read and validated.
     /// No allocations after warming a workspace of sufficient capacity.
     pub fn pose_into<'w>(
         &self,
@@ -285,12 +307,11 @@ impl Plan {
         if now.len() != self.targets {
             return Err(Error::Length);
         }
-        work.input.clear();
-        for (i, m) in now.iter().enumerate() {
-            work.input.push(
-                m.map(|m| Motion::read(m).ok_or(Error::Frame(i)))
-                    .transpose()?,
-            );
+        work.input.resize(self.targets, None);
+        for &i in &self.required {
+            work.input[i] = now[i]
+                .map(|m| Motion::read(m).ok_or(Error::Frame(i)))
+                .transpose()?;
         }
         let n = self.order.len();
         work.out.resize(n, Affine::IDENTITY);
@@ -418,6 +439,9 @@ impl Motion {
     fn read(a: Affine) -> Option<Self> {
         if !finite(a) {
             return None;
+        }
+        if a.m == contour_math::IDENTITY3 {
+            return Some(Self::default());
         }
         let size = norm(column(&a.m, 0));
         if !size.is_finite() || size <= 1e-12 {

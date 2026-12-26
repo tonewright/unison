@@ -447,3 +447,44 @@ fn bend_reference_follows_the_mapped_parent_across_skipped_target_bones() {
         ]
     );
 }
+
+#[test]
+fn reused_workspace_does_not_read_unused_targets_or_stale_corrections() {
+    let source = line(4);
+    let t = line(6);
+    let with_reach = Plan::new(
+        &source,
+        &t,
+        &[Match(0), Match(1), Match(2), Match(3)],
+        &[ARM],
+    )
+    .unwrap();
+    let mut w = Workspace::default();
+    let mut now = [ID, ID, shifted([-1., 1., 0.]), ID, ID, ID];
+    with_reach.pose_into(&now, &mut w).unwrap();
+    let other = Plan::new(
+        &source,
+        &t,
+        &[Match(0), Match(1), Match(4), Match(5)],
+        &[Limb {
+            root: 1,
+            middle: 2,
+            end: 3,
+        }],
+    )
+    .unwrap();
+    now[2] = Some(Affine::scaled(f64::NAN, O));
+    now[4] = shifted([-2., 0., 0.]);
+    now[5] = shifted([-3., 1., 0.]);
+    assert_eq!(
+        other.pose_into(&now, &mut w).unwrap(),
+        other.pose(&now).unwrap()
+    );
+    assert_eq!(with_reach.pose_into(&now, &mut w), Err(Error::Frame(2)));
+    now[2] = None;
+    assert_eq!(
+        with_reach.pose_into(&now, &mut w).unwrap(),
+        with_reach.pose(&now).unwrap()
+    );
+    assert_eq!(w.reaches(), [ReachStatus::Missing]);
+}
