@@ -1,25 +1,25 @@
 # Matching evidence for Maestro 0.3.0
 
-Maestro `52d62dd64dd7d1116e376f317579d10b50467934` builds unchanged with
-the following private Git revisions. The [downstream check](../checks/maestro-030/Cargo.toml)
-pins both directly. Keep the same URL and full revision on every Contour
-edge to share one Cargo package.
+For the Maestro 0.3.0 handoff from `52d62dd`, update Unison and both
+Contour dependencies together. Use the same Git URL and full revision
+for every Contour dependency. Updating just one consumer leaves two
+distinct `contour-math` packages even though both report version 0.1.0.
 
-| Library | Proposed pin |
+| Library | Verified Git revision |
 | --- | --- |
-| Unison | `c911886fad8f24b6662de4e1252fa8e9240883ea` |
-| Contour math | `5c1060851b41883cb73b89d4a93c82c1dde4cb13` |
+| [Unison](https://github.com/tonewright/unison) | `e0bc5cab6787c321244c1404dfc51a58133d225b` |
+| [Contour](https://github.com/tonewright/contour) math and skin | `bd59b3a6f84f0dcda20d31dd82c4e67c1fcaf96c` |
 
-Both commits fetched from an empty Cargo cache during this check. Unison
-was on the unprotected `codex/standalone-skeleton-matcher` branch.
-Before distribution, arrange a durable private ref for that commit,
-confirm the shared pin with Contour and repeat the check on authorized CI.
-A local fetch only proves access at the time of the check.
+The [downstream check](../checks/maestro-030/Cargo.toml) pins the Unison
+library commit on `codex/maestro-030-evidence` and the commit behind
+Contour's public annotated `v0.1.0` tag. Both fetched from an empty
+Cargo cache. Before distribution, retain a durable private ref for
+Unison and repeat the check on authorized CI.
 
 ## Reproduce the downstream build
 
-Use Rust 1.95 and an isolated runner with read access to both private
-repositories through its Git credential helper. Use a fresh Cargo home
+Use Rust 1.95 and an isolated runner with read access to private
+Unison through its Git credential helper. Use a fresh Cargo home
 and build directory. From the Unison repository root, run
 
 ```sh
@@ -33,8 +33,10 @@ cargo run --locked --offline --bin consumers
 
 Only the fetch needs network access. The tree should show a single
 `contour-math` shared by the check and Unison. The
-[type check](../checks/maestro-030/tests/shared_math.rs) also checks
-that the direct dependency and Unison expose the same Rust type.
+[integration tests](../checks/maestro-030/tests/shared_math.rs) verify
+that Unison and the consumer share the same Rust type and that the
+consumer can apply its transforms with `contour-skin`. Skin is a test
+dependency of this separate workspace. Unison depends only on math.
 This workspace compiles the repository's synthetic tests and example
 against Git dependencies. Run `cargo test --locked --offline` at the
 repository root to check those same fixtures against the working tree.

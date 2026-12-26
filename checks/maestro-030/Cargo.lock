@@ -5,12 +5,17 @@ version = 4
 [[package]]
 name = "contour-math"
 version = "0.1.0"
-source = "git+https://github.com/tonewright/contour?rev=5c1060851b41883cb73b89d4a93c82c1dde4cb13#5c1060851b41883cb73b89d4a93c82c1dde4cb13"
+source = "git+https://github.com/tonewright/contour?rev=bd59b3a6f84f0dcda20d31dd82c4e67c1fcaf96c#bd59b3a6f84f0dcda20d31dd82c4e67c1fcaf96c"
+
+[[package]]
+name = "contour-skin"
+version = "0.1.0"
+source = "git+https://github.com/tonewright/contour?rev=bd59b3a6f84f0dcda20d31dd82c4e67c1fcaf96c#bd59b3a6f84f0dcda20d31dd82c4e67c1fcaf96c"
 
 [[package]]
 name = "unison"
 version = "0.1.0"
-source = "git+https://github.com/tonewright/unison?rev=c911886fad8f24b6662de4e1252fa8e9240883ea#c911886fad8f24b6662de4e1252fa8e9240883ea"
+source = "git+https://github.com/tonewright/unison?rev=e0bc5cab6787c321244c1404dfc51a58133d225b#e0bc5cab6787c321244c1404dfc51a58133d225b"
 dependencies = [
  "contour-math",
 ]
@@ -20,5 +25,6 @@ name = "unison-maestro-check"
 version = "0.0.0"
 dependencies = [
  "contour-math",
+ "contour-skin",
  "unison",
 ]

@@ -10,8 +10,11 @@ license = "GPL-3.0-or-later"
 [workspace]
 
 [dependencies]
-unison = { git = "https://github.com/tonewright/unison", rev = "c911886fad8f24b6662de4e1252fa8e9240883ea" }
-contour-math = { git = "https://github.com/tonewright/contour", rev = "5c1060851b41883cb73b89d4a93c82c1dde4cb13" }
+unison = { git = "https://github.com/tonewright/unison", rev = "e0bc5cab6787c321244c1404dfc51a58133d225b" }
+contour-math = { git = "https://github.com/tonewright/contour", rev = "bd59b3a6f84f0dcda20d31dd82c4e67c1fcaf96c" }
+
+[dev-dependencies]
+contour-skin = { git = "https://github.com/tonewright/contour", rev = "bd59b3a6f84f0dcda20d31dd82c4e67c1fcaf96c" }
 
 [[bin]]
 name = "consumers"
