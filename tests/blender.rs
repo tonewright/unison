@@ -2,7 +2,7 @@
 //! cargo test --release --test blender -- --ignored --nocapture.
 //! Only the test reads and writes fixtures. The library stays in memory.
 
-use contour_math::{Affine, Vec3, column};
+use contour_math::{Affine, Vec3, column, norm};
 use std::{
     env, fs,
     io::{BufWriter, Write},
@@ -240,6 +240,47 @@ fn solve(dir: &Path, rig: &str, intake: &Intake<'_>, frames: &[Sample]) {
     output.flush().unwrap();
 }
 
+/// Feed each evaluated delta in isolation. Testing the whole rig would
+/// reject the scaled ancestor before reaching the child under test.
+fn check_inheritance(dir: &Path) {
+    let probe = Skeleton::new(vec![Bone {
+        rest: Some(Rest {
+            head: [0.; 3],
+            basis: None,
+        }),
+        ..Bone::named("probe")
+    }])
+    .unwrap();
+    let plan = Plan::new(&probe, &probe, &[Binding::Match(0)], &[]).unwrap();
+    let data = fs::read_to_string(dir.join("inheritance.tsv")).unwrap();
+    let mut cases = std::collections::BTreeSet::new();
+    for row in data.lines() {
+        let mut fields = row.split('\t');
+        let bone = fields.next().unwrap();
+        let mode = fields.next().unwrap();
+        let delta = read_matrix(fields.next().unwrap());
+        assert!(matches!(bone, "arm.L" | "elbow.L") && cases.insert((bone, mode)));
+        let expected = match mode {
+            "AVERAGE" => Some((1.4_f64 * 0.8 * 1.12).cbrt()),
+            "NONE" => Some(1.),
+            "NONE_LEGACY" if bone == "arm.L" => Some(1.),
+            "FULL" | "ALIGNED" | "FIX_SHEAR" | "NONE_LEGACY" => None,
+            _ => panic!("unexpected mode {mode}"),
+        };
+        let result = plan.pose(&[Some(delta)]);
+        if let Some(size) = expected {
+            let out = result.unwrap_or_else(|e| panic!("{bone} {mode}: {e}"))[0];
+            assert!(
+                (norm(column(&out.m, 0)) - size).abs() < 2e-5,
+                "{bone} {mode}"
+            );
+        } else {
+            assert_eq!(result, Err(pose::Error::Frame(0)), "{bone} {mode}");
+        }
+    }
+    assert_eq!(cases.len(), 12);
+}
+
 #[test]
 #[ignore = "runs isolated factory-startup Blender processes and writes synthetic fixtures under target"]
 fn blender_round_trip() {
@@ -254,6 +295,7 @@ fn blender_round_trip() {
     fs::create_dir(&dir).unwrap();
     println!("Synthetic scene directory {}", dir.display());
     blender(&dir, "capture");
+    check_inheritance(&dir);
     let target = fixture(&dir, "Target");
     let frames = motion(&dir.join("motion.tsv"), &target);
     assert!(frames.windows(2).all(|pair| pair[0].time < pair[1].time));

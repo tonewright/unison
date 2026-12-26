@@ -9,13 +9,16 @@ from mathutils import Quaternion, Vector
 FRAMES = range(1, 98)
 # Exact dyadic sample times survive Blender's single-precision curve storage.
 SAMPLES_PER_FRAME = 8
-TIMES = tuple(tick / SAMPLES_PER_FRAME for tick in range(
-    SAMPLES_PER_FRAME * FRAMES[0], SAMPLES_PER_FRAME * FRAMES[-1] + 1))
+TIMES = tuple(
+    tick / SAMPLES_PER_FRAME
+    for tick in range(SAMPLES_PER_FRAME * FRAMES[0], SAMPLES_PER_FRAME * FRAMES[-1] + 1)
+)
 BAKE_TIMES = TIMES[::2]
 HOLDOUT = frozenset(TIMES[1::2])
 SHORT_UPPER = 0.27
 SHORT_LOWER = 0.24
-SIDES = ("L", "R")
+TRANSITION_TICK = 1 / 8192
+KEY_CLEARANCE = 0.01
 # The left elbow leads into the first bend. The right stays bent later.
 ELBOW_PEAK = {"L": 10.5, "R": 39.5}
 # Direct retains Blender defaults. Reach and Short must reconstruct the
@@ -61,34 +64,40 @@ def refinement(target, margins):
                 continue
             # Interpolate the zero, then correct with one fresh evaluation.
             slope = (b - a) / (end - start)
-            crossing = start - a / slope
+            crossing = round((start - a / slope) / TRANSITION_TICK) * TRANSITION_TICK
             if crossing in HOLDOUT:
-                crossing += 1 / 1024
+                crossing += TRANSITION_TICK
             bones = target.evaluated_get(evaluate(crossing)).pose.bones
             crossing -= reach_margin(bones, side) / slope
             direction = 1 if b < 0 else -1
             # Keep the transition even if rounding lands exactly on a
             # held-out time. Move one tick toward extension in that case.
-            tick = 1 / 8192
-            straight = direction * math.floor(direction * crossing / tick) * tick
+            ticks = math.floor(direction * crossing / TRANSITION_TICK)
+            straight = direction * ticks * TRANSITION_TICK
             if straight in HOLDOUT:
-                straight -= direction * tick
+                straight -= direction * TRANSITION_TICK
             centers.add((straight, direction))
 
-    # Prefer the last straight pose, then cover the next quarter frame on
-    # the bent side. Leave room for Blender's key merging on curve updates.
-    centers = sorted(centers)
+    return transition_times(sorted(centers))
+
+
+def transition_times(centers):
+    """Keep the closest samples first when the two arms' windows overlap."""
     extra = []
-    # Widen the spacing away from extension as the bend smooths out.
-    for i in (*range(9), *range(10, 17, 2), *range(20, 33, 4), 40, 48, 56, 64):
+    # Start at 1/64 frame spacing, doubling at 1/8, 1/4 and 1/2 frame.
+    offsets = list(range(9))
+    for stride in (2, 4, 8):
+        offsets.extend(stride * i for i in range(5, 9))
+    for offset in offsets:
         for center, direction in centers:
-            t = center + direction * i / 64
+            t = center + direction * offset / 64
             if t in HOLDOUT or not FRAMES[0] <= t <= FRAMES[-1]:
                 continue
-            if abs(t - round(t * 4) / 4) <= 0.01:
+            # Blender can merge nearby curve keys on update.
+            if abs(t - round(t * 4) / 4) <= KEY_CLEARANCE:
                 continue
-            pos = bisect_left(extra, t - 0.01)
-            if pos == len(extra) or extra[pos] > t + 0.01:
+            pos = bisect_left(extra, t - KEY_CLEARANCE)
+            if pos == len(extra) or extra[pos] > t + KEY_CLEARANCE:
                 extra.insert(pos, t)
     return extra
 
@@ -232,9 +241,9 @@ def skin(rig, color):
     for i, row in enumerate(weights):
         for name, value in row:
             groups[name].add([i], value, "REPLACE")
-    mod = mesh.modifiers.new("Linear skin", "ARMATURE")
+    mod = mesh.modifiers.new("Skin", "ARMATURE")
     mod.object = rig
-    mod.use_deform_preserve_volume = False
+    mod.use_deform_preserve_volume = rig.name in ("Reach", "Short")
     return mesh
 
 

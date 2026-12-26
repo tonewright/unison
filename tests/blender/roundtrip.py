@@ -12,14 +12,14 @@ from mathutils import Matrix, Quaternion
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
 from fixture import (
-    BAKE_TIMES, FRAMES, HOLDOUT, RIGS, SIDES, TIMES,
+    BAKE_TIMES, ELBOW_PEAK, FRAMES, HOLDOUT, RIGS, SCALE_MODES, TIMES,
     build, continuous, evaluate, reach_margin, refinement, vertices,
 )
-from verify import verify
 
 STAGE, FOLDER = sys.argv[sys.argv.index("--") + 1:]
 DIR = Path(FOLDER)
 CHANNEL_TOLERANCE = 6e-5
+CONSTANT_TOLERANCE = 5e-7
 
 
 def numbers(m):
@@ -48,14 +48,14 @@ def write_motion(target, filename, times, *, refine=False):
     """Evaluate the base grid once and add extra samples near IK transitions."""
     names = [b.name for b in target.data.bones]
     rows = {}
-    margins = {side: {} for side in SIDES}
+    margins = {side: {} for side in ELBOW_PEAK}
 
     def sample(t):
         bones = target.evaluated_get(evaluate(t)).pose.bones
         rows[t] = "\t".join(numbers(bones[name].matrix) for name in names)
-        if refine and t in BAKE_TIMES:
-            for side in SIDES:
-                margins[side][t] = reach_margin(bones, side)
+        if refine and t not in HOLDOUT:
+            for side, samples in margins.items():
+                samples[t] = reach_margin(bones, side)
 
     for t in times:
         sample(t)
@@ -67,8 +67,26 @@ def write_motion(target, filename, times, *, refine=False):
             print(t, rows[t], sep="\t", file=file)
 
 
+def export_inheritance(rig):
+    """Probe a rotated child of a nonuniform parent, then one level deeper."""
+    chest = rig.pose.bones["chest"]
+    chest.scale = (1.4, 0.8, 1.12)
+    with (DIR / "inheritance.tsv").open("w", encoding="utf8") as file:
+        for key in ("arm.L", "elbow.L"):
+            bone = rig.data.bones[key]
+            assert bone.inherit_scale == "FULL"
+            inverse = bone.matrix_local.inverted()
+            for mode in ("FULL", *SCALE_MODES.values()):
+                bone.inherit_scale = mode
+                pose = rig.evaluated_get(evaluate(1)).pose.bones[key].matrix
+                print(key, mode, numbers(pose @ inverse), sep="\t", file=file)
+            bone.inherit_scale = "FULL"
+    chest.scale = (1, 1, 1)
+
+
 def capture():
     target = build()
+    export_inheritance(bpy.data.objects["Direct"])
     for name in RIGS:
         export_rig(name)
     # Partial rotation constraints on a sheared object can produce real
@@ -122,20 +140,27 @@ def local_samples(bone, deltas):
 
 def linear_keys(channel, times, anchors):
     """Keep integer samples and split intervals exceeding the local component budget."""
-    if max(channel) - min(channel) < 1e-7:
-        return [times[0], channel[0]]
+    # Conversion to local channels introduces single-precision noise.
+    # A midrange key bounds the worst error for a nearly flat component.
+    lo, hi = min(channel), max(channel)
+    if hi - lo <= 2 * CONSTANT_TOLERANCE:
+        return [times[0], (lo + hi) / 2]
     coords = [times[0], channel[0]]
 
     def segment(i, j):
         if j - i > 1:
             step = (channel[j] - channel[i]) / (times[j] - times[i])
+            split = None
+            worst = CHANNEL_TOLERANCE
             for k in range(i + 1, j):
                 estimate = channel[i] + step * (times[k] - times[i])
-                if abs(channel[k] - estimate) > CHANNEL_TOLERANCE:
-                    mid = (i + j) // 2
-                    segment(i, mid)
-                    segment(mid, j)
-                    return
+                error = abs(channel[k] - estimate)
+                if error > worst:
+                    worst, split = error, k
+            if split is not None:
+                segment(i, split)
+                segment(split, j)
+                return
         coords.extend((times[j], channel[j]))
 
     for start, end in zip(anchors, anchors[1:]):
@@ -192,6 +217,9 @@ def bake():
 
 
 def check():
+    # Only the independent skin checks need NumPy.
+    from verify import verify
+
     bpy.ops.wm.open_mainfile(filepath=str(DIR / "Unison.blend"), load_ui=False)
     verify({name: read_delta(name) for name in RIGS[1:]})
 

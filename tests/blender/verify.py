@@ -4,12 +4,12 @@ import math
 from collections import Counter
 
 import bpy
-import numpy as np
 
 from fixture import (
     ELBOW_PEAK, FRAMES, HOLDOUT, ORIGINAL, SCALE_MODES, SHORT_LOWER, SHORT_UPPER, TIMES,
-    evaluate, reach_margin, vertices,
+    evaluate, reach_margin,
 )
+from skinning import Skin
 
 
 class Errors:
@@ -114,42 +114,6 @@ def check_solution(errors, rig, row, target, turns):
                 errors.record("short wrist m", (goal - wrist).length, key)
 
 
-def positions(mesh):
-    """Read the entire coordinate buffer in one Blender API call."""
-    xyz = np.empty((len(mesh.data.vertices), 3), dtype=np.float32)
-    mesh.data.vertices.foreach_get("co", xyz.ravel())
-    return np.column_stack((xyz, np.ones(len(xyz))))
-
-
-class Skin:
-    """Small dense linear-blend reference for the fixture's mixed vertex groups."""
-
-    def __init__(self, mesh):
-        self.mesh = mesh
-        assert mesh.matrix_local.translation.length > 0.1
-        self.bind = positions(mesh) @ np.asarray(mesh.matrix_local).T
-        self.groups = tuple(g.name for g in mesh.vertex_groups)
-        indices = {name: i for i, name in enumerate(self.groups)}
-        self.weights = np.zeros((len(self.bind), len(self.groups)))
-        for i, row in enumerate(vertices(mesh)):
-            for name, weight in row:
-                self.weights[i, indices[name]] = weight
-        assert np.allclose(self.weights.sum(axis=1), 1.0)
-
-    def check(self, errors, graph, world, row):
-        # Blend the transforms, then apply each vertex's weighted matrix.
-        deltas = np.array([row[key] for key in self.groups])
-        blended = self.weights @ deltas.reshape(len(deltas), 16)
-        posed = (blended.reshape(-1, 4, 4) @ self.bind[..., None]).squeeze(-1)
-        expected = posed @ np.asarray(world).T
-        mesh = self.mesh.evaluated_get(graph)
-        actual = positions(mesh) @ np.asarray(mesh.matrix_world).T
-        assert actual.shape == expected.shape
-        distances = np.linalg.norm(actual - expected, axis=1)
-        worst = distances.argmax()
-        errors.record("world skin m", distances[worst], worst, len(distances))
-
-
 def check_playback(errors, rig, row, previous, graph, bound):
     """Compare Blender playback to Rust in armature space and after world placement."""
     world = rig.matrix_world
@@ -238,6 +202,9 @@ def verify(predictions):
             check_solution(solved, rig, result[t], target, turns)
             check_playback(playback, rig, result[t], previous[name], graph, bound[name])
 
+    for name, skin in bound.items():
+        print(f"{name}: peak linear/volume separation {skin.max_separation * 1000:.3f} mm")
+        assert skin.max_separation > 0.001, name
     solved.report("solved")
     assert solved.count["IK versus direct"] == len(times) * 19
     assert solved.count["half twist"] == len(times) * 4
@@ -250,7 +217,7 @@ def verify(predictions):
     ):
         stats.report(label)
         assert stats.count["baked matrix"] == count * len(predictions) * 19
-        assert stats.count["world skin m"] == stats.count["baked matrix"] * 16
+        assert stats.count["linear skin m"] == stats.count["volume skin m"] == stats.count["baked matrix"] * 16
         assert stats.worst["baked matrix"][0] <= matrix_limit
-        for metric in ("world skin m", "joint m"):
+        for metric in ("linear skin m", "volume skin m", "joint m"):
             assert stats.worst[metric][0] <= position_limit, stats.worst[metric]

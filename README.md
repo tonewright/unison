@@ -140,10 +140,10 @@ cargo bench --locked --offline --bench pose
 ```
 
 An [optional Blender round trip](docs/blender-test.md) builds synthetic
-rigs, retargets constrained motion and checks the reopened actions at
-integer and fractional frames. It also checks skinned vertices in world
-space under moving, scaled and mirrored parents. It requires a local
-Blender executable.
+rigs with independently timed elbows, exercises six scale inheritance
+modes and checks the reopened actions at integer and fractional frames.
+It verifies both linear and Preserve Volume skinning in world space under
+moving, scaled and mirrored parents. It requires a local Blender executable.
 
 The benchmarks measure direct matching, weighted forks, positional
 intake and pose evaluation on synthetic rigs. None makes timing assertions.
