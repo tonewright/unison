@@ -544,16 +544,30 @@ impl Motion {
             return None;
         }
         let [x, y, z] = [0, 1, 2].map(|i| scale(column(&a.m, i), 1. / size));
-        if (dot(y, y) - 1.).abs() > 1e-5
-            || dot(x, y).abs() > 1e-5
-            || norm(sub(cross(x, y), z)) > 1e-5
-        {
+        // A squared length or a cross product can double the error of
+        // a single column. Resolve borderline frames against the nearest
+        // proper rotation, without paying for an SVD on clean inputs.
+        const TOL: f64 = 1e-5;
+        let error = (dot(y, y) - 1.)
+            .abs()
+            .max(dot(x, y).abs())
+            .max(norm(sub(cross(x, y), z)));
+        if error > 4. * TOL {
             return None;
         }
-        Some(Self {
-            q: from_matrix(&a.m),
-            size,
-        })
+        let normalized = contour_math::transpose(&[x, y, z]);
+        let q = if error > TOL {
+            let turn = contour_math::nearest(&normalized)?;
+            for (i, v) in [x, y, z].into_iter().enumerate() {
+                if norm(sub(v, column(&turn, i))) > TOL {
+                    return None;
+                }
+            }
+            from_matrix(&turn)
+        } else {
+            from_matrix(&normalized)
+        };
+        Some(Self { q, size })
     }
 }
 

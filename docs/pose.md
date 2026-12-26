@@ -56,7 +56,10 @@ Singular rest frames cannot be inverted. Local transforms must be composed
 up their hierarchy before this step. Convert both rigs to the same axes
 and units. Referenced input deltas must be finite proper rotations with
 positive uniform scale and finite translation. Shear, reflections and
-anisotropic animation scales are unsupported. A missing driver follows
+anisotropic animation scales are unsupported. For borderline floating-point
+errors in the orthogonality checks, Unison compares each column to a nearest
+proper rotation after dividing by the first column's length. Each difference
+must be at most `1e-5` in Euclidean norm. A missing driver follows
 the parent transform, or identity at a root.
 
 Each matched joint turns around its own carried pivot. Structural matches
