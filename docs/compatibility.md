@@ -52,18 +52,65 @@ ambiguous, deferred and excluded rows out of those groups.
 | Hierarchy | A matched ancestor is a hint. There is no automatic inheritance, root attachment, deepest-holder search or weighted vote. |
 
 The host retains character selection and the same-skeleton decision. Unison does
-not yet centre rigs, infer a match from general proximity, read weighted-mesh
-evidence, choose chain swings, lay cloth or compute retargeting transforms.
+not yet centre rigs, infer a general match from proximity or compute retargeting transforms.
 The host supplies all thresholds. See Overtone's TAKEN-IN, TOOL-SKELETONS,
 STATED-GROUPS, HAND-RENAMES, ONE-SKELETON, LAID-CLOTH and OWN-STRANDS decisions.
 
-**Next step** — Compare synthetic paired and taken cases for an unnamed fork
-with a weightless parent, a weighted helper and two possible target strands.
-Add optional per-joint mass and shared-weight evidence only once the fixtures
-distinguish a free strand from a helper. Keep simulation and strand authoring
-in their respective consumers.
+## Weighted recognition
+
+The optional `chains` module takes aggregate evidence. For each joint sum
+its weights over vertices. For shared mass sum the lesser of its weight
+and its nearest body ancestor's weight at each vertex. Supply zero shared
+mass on anchors, protected rows and unanchored joints. Keep the same set of
+vertices and units across both calculations. A missing measurement must not
+be presented as a measured zero. Leave this pass out until evidence is ready.
+
+Supply the same region ID for corresponding attachment regions across
+both rigs. Separate sides when relevant. Mark supporting body joints as
+`Body(region)`. Use `Protected` for other reserved rows, including exclusions,
+ambiguous matches and explicit non-body pairs. A protected row breaks
+attachment. This API never merges its proposals into `Matcher` output.
+
+Analysis visits each joint a bounded number of times, even on a deep fork.
+It rejects subtrees containing body or protected rows, splits low-mass
+unknown branching roots and compares the group's summed shared mass with
+its total mass. A low ratio qualifies a group for further checks. A high
+ratio indicates a body helper. This does not compute helper motion.
+
+Declared mode matches free hair and skirts by region, kind and circular
+angle around the anchor. It compares distances down each simple path as
+fractions of path length. Target fractions are searched by binary search.
+Intake additionally requires an unknown group's lowest joint to descend
+more than the selected fraction of its straight-line displacement. At equal
+lowest heights even the shallowest slope must pass. The nearest eligible
+target joint to the group's mean head must be closer than the supporting
+body joint. Its kind determines how to proceed. Cloth compares each head
+separately against all eligible cloth in the same region using that same
+strict distance test.
+
+Ties across kinds, angles, fractions and cloth joints are reported for review.
+So are missing positions, undefined angles, zero-length multi-joint paths
+and branched swing paths. The current implementation does not invent a
+strand kind from a region with no target. It omits automatic root attachment,
+motion references, authoring new bones, simulation and transfer of weights.
+
+**Next step** — Test asymmetric weighted forks with unequal path lengths
+and equal longest paths before extending swing mapping beyond simple paths.
+Keep equal alternatives visible.
 
 ## Reference checks
+
+A temporary Rust harness called the original `paired()` and `taken()` from
+the pinned revision with its matching, skeleton, bone-name and chain code.
+It supplied minimal in-memory types and vector arithmetic. Root attachment
+by mesh proximity and leg reconstruction were outside these fixtures.
+All **120 comparisons** agreed on the swing and cloth target indices,
+including absent links. The [retained synthetic grid](../tests/strands.rs)
+covers a weightless fork with a helper and a second strand, hair, skirt
+and cloth, declared and unknown roles, five sharing ratios, both target
+orders and both modes. The comparison excludes motion references, final
+`hers()` fallbacks and full host execution. Overtone may infer a type even
+on a helper that it later rejects. Unison filters by weight first.
 
 A one-off Rust comparison used Overtone's `humanoid::word`, bone-name helpers,
 `matching::counterpart` and `matching::along_limb` at the revision below.

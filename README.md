@@ -2,7 +2,8 @@
 
 Unison is a standalone Rust library for matching rest skeletons in memory.
 It preserves bone indices and reports the evidence behind each decision.
-Retargeting and matching strands by shape are future work.
+It can also distinguish free strands from body helpers and propose
+chain links. Retargeting remains future work.
 
 ## Match two rigs
 
@@ -34,6 +35,35 @@ Convert local or inverse bind transforms before calling.
 
 See `examples/consumers.rs` for independent Maestro and Borrow calls and
 `docs/compatibility.md` for the supported rules, gaps and source history.
+
+## Inspect weighted strands
+
+Supply one weight summary per joint. The adapter marks body regions and
+protected joints, including explicit exclusions. Unknown joints can have
+local names. The thresholds below are synthetic fixture inputs.
+
+```rust
+use unison::{Bone, Skeleton, chains::{Chains, Evidence, Limits, Role, Status}};
+
+let rig = Skeleton::new(vec![
+    Bone::named("hips"),
+    Bone { parent: Some(0), ..Bone::default() },
+])?;
+let rows = [
+    Evidence { role: Role::Body(7), mass: 2., shared: 0. },
+    Evidence { role: Role::Unknown, mass: 1., shared: 0.75 },
+];
+let limits = Limits { min_mass: 1e-9, fork_mass: 1e-6, max_shared: 0.5 };
+let analysis = Chains::analyze(&rig, &rows, limits)?;
+assert_eq!(analysis.groups()[0].status, Status::BodyHelper);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Call `source.suggest(&target, mode)` on two analyses with aligned heads
+and common region IDs. Use `Mode::Declared` for known hair and skirts.
+`Mode::Intake { min_drop }` also considers unknown strands and cloth.
+Review proposals separately from direct matches before applying edits.
+See `tests/strands.rs` for a synthetic two-rig example.
 
 ## Boundaries
 

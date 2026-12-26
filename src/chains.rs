@@ -5,6 +5,8 @@
 //! anchors or protected. No geometry, weight transfer or simulation is required.
 
 use crate::Skeleton;
+mod compare;
+pub use compare::{Comparison, Joint, Mapping, Mode, Proposal, Review};
 use std::fmt;
 
 /// A declared or inferred strand type.
