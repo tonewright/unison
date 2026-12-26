@@ -26,6 +26,14 @@ the same target. Literal names win over aliases for ordinary joints. Equal
 candidates stay ambiguous. An unresolved row may point to a matched **source**
 ancestor for review. An exclusion or ambiguity stops that lookup.
 
+The matcher also recognizes scoped humanoid labels such as
+`mixamorig:LeftForeArm`, `DEF-forearm.L` and `lowerarm_l`. Unknown
+control names keep their original spelling. For reliable hierarchies,
+opt into `Matcher::new(&target).with_hierarchy()` or the same builder
+on `Intake`. It can narrow tied names to descendants of a previously
+matched joint. Inspect `Reason::Hierarchy` and keep any remaining ties
+for manual review. Disconnected imports should use the default policy.
+
 Pass `Choice::Pair { source, target }` or `Choice::Exclude(source)` in the
 second argument to resolve a row explicitly. Invalid indices, repeated choices
 for one source and invalid twist radii fail the call.

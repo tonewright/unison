@@ -381,3 +381,105 @@ fn literal_fast_path_preserves_local_labels_twist_policy_and_alias_reasons() {
         expected
     );
 }
+
+#[test]
+fn export_spellings_preserve_sides_numbering_and_local_controls() {
+    let source = rig(&[
+        "mixamorig:Hips",
+        "mixamorig:Spine1",
+        "mixamorig:LeftArm",
+        "mixamorig:LeftForeArm",
+        "mixamorig:LeftHand",
+        "mixamorig:RightUpLeg",
+        "mixamorig:RightLeg",
+        "RightLowerLeg",
+        "mixamorig:RightToeBase",
+        "LeftLeg",
+        "LeftHand.R",
+        "DEF-hand.L.001",
+        "hero:CTRL-hand.L",
+        "hero:hair 1.1",
+        "右腕",
+    ]);
+    let target = rig(&[
+        "pelvis",
+        "spine 2",
+        "DEF-upper_arm.L",
+        "lowerarm_l",
+        "hand_l",
+        "thigh_r",
+        "DEF-shin.R",
+        "toe.R",
+        "hand.R",
+        "hero:hair 1.1",
+        "upperarm_r",
+    ]);
+    let found = Matcher::new(&target)
+        .correspond(&source, &[], Twists::Defer)
+        .unwrap();
+    for (i, t) in [0, 1, 2, 3, 4, 5, 6, 6, 7].into_iter().enumerate() {
+        assert_eq!(found[i], matched(t, Reason::Alias));
+    }
+    assert!(found[9..13].iter().all(|r| r == &gap(Gap::NoCandidate)));
+    assert_eq!(found[13], gap(Gap::Chain));
+    assert_eq!(found[14], matched(10, Reason::Alias));
+}
+
+#[test]
+fn branch_evidence_narrows_ties_only_when_requested_and_supported() {
+    let child = |name, p| Bone {
+        parent: Some(p),
+        ..Bone::named(name)
+    };
+    let target = Skeleton::new(vec![
+        child("A:LeftHand", 4),
+        child("B:LeftHand", 5),
+        child("digit", 0),
+        child("digit", 0),
+        Bone::named("A:LeftForeArm"),
+        Bone::named("B:LeftForeArm"),
+        child("digit", 1),
+        Bone::named("other"),
+    ])
+    .unwrap();
+    let source = Skeleton::new(vec![
+        child("hand_l", 2),
+        child("digit", 0),
+        child("unknown", 3),
+        Bone::named("A:LeftForeArm"),
+    ])
+    .unwrap();
+    let matcher = Matcher::new(&target);
+    let tied = ambiguous(&[0, 1], Reason::Alias);
+    assert_eq!(
+        matcher.correspond(&source, &[], Twists::Defer).unwrap()[0],
+        tied
+    );
+    let matcher = matcher.with_hierarchy();
+    let run =
+        |choices: &[unison::Choice]| matcher.correspond(&source, choices, Twists::Defer).unwrap();
+    assert_eq!(run(&[])[0], matched(0, Reason::Hierarchy));
+    assert_eq!(run(&[])[1], ambiguous(&[2, 3], Reason::Hierarchy));
+    assert_eq!(run(&[Exclude(2)])[0], tied);
+    assert_eq!(
+        run(&[Pair {
+            source: 3,
+            target: 7
+        }])[0],
+        tied
+    );
+    assert_eq!(
+        run(&[Pair {
+            source: 3,
+            target: 5
+        }])[1],
+        matched(6, Reason::Hierarchy)
+    );
+    assert_eq!(
+        run(&[Pair {
+            source: 0,
+            target: 1
+        }])[0],
+        matched(1, Reason::Override)
+    );
+}

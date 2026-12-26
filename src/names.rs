@@ -95,6 +95,53 @@ fn narrow(c: char) -> char {
     }
 }
 
+// Import only known anatomical spellings. Unknown helpers retain their
+// namespace, numeric suffixes and original case for literal comparison.
+fn imported(name: &str) -> Option<String> {
+    let (scope, leaf) = name.rsplit_once(':').unwrap_or(("", name));
+    let mixamo = scope.rsplit(':').next()?.eq_ignore_ascii_case("mixamorig");
+    let leaf = leaf.strip_prefix("DEF-").unwrap_or(leaf);
+    let (base, suffix) = sided(leaf);
+    let lower = base.to_ascii_lowercase();
+    let (stem, side) = if suffix.is_empty() {
+        if let Some(stem) = lower.strip_prefix("left") {
+            (stem, ".L")
+        } else if let Some(stem) = lower.strip_prefix("right") {
+            (stem, ".R")
+        } else {
+            return Some(
+                match lower.as_str() {
+                    "hips" | "pelvis" => "hips",
+                    "spine" if mixamo => "spine 1",
+                    "spine1" if mixamo => "spine 2",
+                    "spine2" if mixamo => "chest",
+                    "neck" => "neck",
+                    "head" => "head",
+                    "chest" => "chest",
+                    _ => return None,
+                }
+                .into(),
+            );
+        }
+    } else {
+        (lower.as_str(), suffix)
+    };
+    let stem = stem.trim_start_matches(['_', ' ']);
+    let word = match stem {
+        "shoulder" | "clavicle" => "clavicle",
+        "arm" | "upperarm" | "upper_arm" | "upper arm" => "upper arm",
+        "forearm" | "lowerarm" | "lower_arm" | "lower arm" => "forearm",
+        "hand" | "wrist" => "hand",
+        "upleg" | "upperleg" | "upper_leg" | "thigh" => "thigh",
+        "leg" if mixamo => "calf",
+        "lowerleg" | "lower_leg" | "calf" | "shin" => "calf",
+        "foot" | "ankle" => "foot",
+        "toebase" | "toe" => "toe",
+        _ => return None,
+    };
+    Some(format!("{word}{side}"))
+}
+
 /// Read either side of a correspondence. Protect "thumb 1.L" from the
 /// zero-based tool spelling "thumb1.L" before removing spaces.
 pub(crate) fn word(name: &str) -> String {
@@ -102,6 +149,9 @@ pub(crate) fn word(name: &str) -> String {
     let rows: &[Row] = if side.is_empty() { &MIDDLE } else { &SIDED };
     if rows.iter().any(|r| r.word == base) {
         return format!("{base}{side}");
+    }
+    if let Some(word) = imported(name) {
+        return word;
     }
     let spelled: String = base
         .chars()
@@ -122,7 +172,13 @@ pub(crate) fn word(name: &str) -> String {
 
 // These labels carry local numbering. Identical numbers alone are insufficient.
 pub(crate) fn chain(word: &str) -> bool {
-    let first = word.split([' ', '.']).next().unwrap_or_default();
+    let leaf = word.rsplit(':').next().unwrap_or(word);
+    let first = leaf
+        .strip_prefix("DEF-")
+        .unwrap_or(leaf)
+        .split([' ', '.'])
+        .next()
+        .unwrap_or_default();
     ["hair", "skirt", "cloth", "face"]
         .iter()
         .any(|s| first.eq_ignore_ascii_case(s))

@@ -41,6 +41,8 @@ pub enum Reason {
     Exact,
     /// Same canonical body label after reading tool spellings.
     Alias,
+    /// A literal or alias tie narrowed by a matched ancestor.
+    Hierarchy,
     /// A numbered neck or spine maps to its unnumbered counterpart.
     Segment,
     /// A twist maps to its limb by name only.
@@ -144,6 +146,7 @@ impl std::error::Error for MatchError {}
 /// the target rows and never depends on hash table iteration.
 pub struct Matcher<'a> {
     target: &'a Skeleton,
+    hierarchy: Option<(Vec<usize>, Vec<usize>)>,
     words: HashMap<String, Vec<usize>>,
     twists: HashMap<String, Vec<usize>>,
 }
@@ -166,12 +169,21 @@ impl<'a> Matcher<'a> {
         }
         Self {
             target,
+            hierarchy: None,
             words,
             twists,
         }
     }
 
-    /// Match every source independently. Explicit choices precede automatic
+    /// Narrow tied ordinary names to descendants of the closest matched
+    /// ancestor. No evidence or no compatible branch leaves the tie intact.
+    /// Ambiguity and exclusions block inheritance. Enable only on intact rigs.
+    pub fn with_hierarchy(mut self) -> Self {
+        self.hierarchy = Some(crate::skeleton::intervals(self.target));
+        self
+    }
+
+    /// Match every source independently by default. Explicit choices precede automatic
     /// rules. Ordinary literal names precede aliases, then segment fallback.
     /// Chains and twists use separate rules even for identical labels.
     ///
@@ -230,7 +242,7 @@ impl<'a> Matcher<'a> {
             }
         }
 
-        Ok(source
+        let mut rows: Vec<_> = source
             .bones()
             .iter()
             .zip(manual)
@@ -242,7 +254,38 @@ impl<'a> Matcher<'a> {
                 Some(Choice::Exclude(_)) => Outcome::Excluded,
                 None => self.automatic(bone, twists),
             })
-            .collect())
+            .collect();
+        if let Some((enter, exit)) = &self.hierarchy {
+            let mut anchor = vec![None; rows.len()];
+            for &i in &source.parent_first {
+                let parent = source.bones()[i].parent.and_then(|p| anchor[p]);
+                if let Some(p) = parent
+                    && let Outcome::Ambiguous {
+                        candidates,
+                        reason: Reason::Exact | Reason::Alias,
+                    } = &rows[i]
+                {
+                    let inside: Vec<_> = candidates
+                        .iter()
+                        .copied()
+                        .filter(|&j| enter[p] < enter[j] && enter[j] < exit[p])
+                        .collect();
+                    if !inside.is_empty() && inside.len() < candidates.len() {
+                        rows[i] = Outcome::from_candidates(inside, Reason::Hierarchy);
+                    }
+                }
+                anchor[i] = match rows[i] {
+                    Outcome::Matched {
+                        reason: Reason::Limb | Reason::NearestOnLimb | Reason::NearbyTwist,
+                        ..
+                    }
+                    | Outcome::Unresolved { .. } => parent,
+                    Outcome::Matched { target, .. } => Some(target),
+                    _ => None,
+                };
+            }
+        }
+        Ok(rows)
     }
 
     fn automatic(&self, bone: &Bone, twists: Twists) -> Outcome {

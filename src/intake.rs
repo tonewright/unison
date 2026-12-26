@@ -185,7 +185,7 @@ struct Positions {
 fn side(rig: &Skeleton, i: usize) -> &'static str {
     rig.bones()[i]
         .label()
-        .map_or("", |name| names::sided(name).1)
+        .map_or("", |name| names::sided(&names::word(name)).1)
 }
 
 impl Positions {
@@ -303,6 +303,12 @@ impl<'a> Intake<'a> {
             sides,
             rules,
         })
+    }
+
+    /// Enable [Matcher::with_hierarchy] for rigs with reliable parenting.
+    pub fn with_hierarchy(mut self) -> Self {
+        self.matcher = self.matcher.with_hierarchy();
+        self
     }
 
     /// Target structural groups before source-dependent masking.

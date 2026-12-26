@@ -155,3 +155,28 @@ impl Skeleton {
         paths
     }
 }
+
+// Half-open subtree intervals for arbitrary input order.
+pub(crate) fn intervals(s: &Skeleton) -> (Vec<usize>, Vec<usize>) {
+    let n = s.bones().len();
+    let mut size = vec![1; n];
+    for &i in s.parent_first.iter().rev() {
+        if let Some(p) = s.bones()[i].parent {
+            size[p] += size[i];
+        }
+    }
+    let mut start = vec![0; n];
+    let mut next = vec![0; n];
+    let mut root = 0;
+    for &i in &s.parent_first {
+        let cursor = match s.bones()[i].parent {
+            Some(p) => &mut next[p],
+            None => &mut root,
+        };
+        start[i] = *cursor;
+        *cursor += size[i];
+        next[i] = start[i] + 1;
+        size[i] += start[i];
+    }
+    (start, size)
+}
