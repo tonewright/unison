@@ -13,8 +13,10 @@ use contour_math::{
 };
 use std::fmt;
 mod reach;
+mod rest;
 use reach::Goal;
 pub use reach::{Limb, ReachStatus};
+pub use rest::{Alignment, Fit, align};
 
 /// A failed rig, binding or frame check. Indices always refer to original rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +39,8 @@ pub enum Error {
     Frame(usize),
     /// Invalid derived coordinates or transform at a source row.
     Geometry(usize),
+    /// Two source joints compete for a unique fitting landmark.
+    Landmark(usize, usize),
 }
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

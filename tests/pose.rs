@@ -220,3 +220,97 @@ fn long_helper_chain_uses_no_recursion() {
     let out = p.pose(&[shifted(Y), ID]).unwrap();
     near(out[29999].apply(O), Y);
 }
+
+fn named(names: &[&str], points: &[Vec3]) -> Skeleton {
+    Skeleton::new(
+        names
+            .iter()
+            .zip(points)
+            .enumerate()
+            .map(|(i, (&name, &head))| Bone {
+                parent: i.checked_sub(1),
+                rest: Some(Rest {
+                    head,
+                    basis: Some(IDENTITY3),
+                }),
+                ..Bone::named(name)
+            })
+            .collect(),
+    )
+    .unwrap()
+}
+fn head(r: &Skeleton, i: usize) -> Vec3 {
+    r.bones()[i].rest.unwrap().head
+}
+
+#[test]
+fn rest_fit_preserves_lengths_or_reaches_axially_and_updates_bases() {
+    let labels = ["upper arm.L", "forearm.L", "hand.L", "middle 1.L"];
+    let a = named(&labels, &[O, X, [2., 0., 0.], [2.5, 0., 0.]]);
+    let b = named(&labels, &[Z, [0., 2., 1.], [0., 5., 1.], [0., 6., 1.]]);
+    let bindings = [Match(0), Match(1), Match(2), Match(3)];
+    let rigid = align(&a, &b, &bindings, Fit::Preserve).unwrap();
+    near(head(&rigid.rig, 2), [0., 2., 1.]);
+    let fit = align(&a, &b, &bindings, Fit::Target).unwrap();
+    for i in 0..4 {
+        near(head(&fit.rig, i), head(&b, i));
+        near(fit.transforms[i].apply(head(&a, i)), head(&b, i));
+    }
+    let basis = fit.rig.bones()[1].rest.unwrap().basis.unwrap();
+    near(mat_vec(&basis, X), [0., 3., 0.]);
+    near(mat_vec(&basis, Y), [-1., 0., 0.]);
+    near(head(&a, 2), [2., 0., 0.]);
+    let plan = Plan::new(&fit.rig, &b, &bindings, &[]).unwrap();
+    assert_eq!(plan.pose(&[ID; 4]).unwrap(), [Affine::IDENTITY; 4]);
+}
+
+#[test]
+fn height_fit_uses_limb_roots_and_never_flattens_a_rig() {
+    let labels = ["hips", "spine 1", "upper arm.L", "forearm.L"];
+    let a = named(&labels, &[O, Z, [0., 0., 2.], [0., 0., 3.]]);
+    let b = named(&labels, &[O, Z, [0., 0., 4.], [0., 0., 12.]]);
+    let links = [Match(0), Match(1), Match(2), Match(3)];
+    let fit = align(&a, &b, &links, Fit::Height).unwrap();
+    assert_eq!(fit.scale, 2.);
+    near(head(&fit.rig, 3), [0., 0., 6.]);
+    let flat = named(&labels, &[O, X, Y, O]);
+    assert_eq!(align(&a, &flat, &links, Fit::Height).unwrap().scale, 1.);
+    assert_eq!(align(&a, &b, &[Ride; 4], Fit::Preserve).unwrap().rig, a);
+}
+
+#[test]
+fn bilateral_pair_aligns_root_midpoint_with_reordered_children() {
+    let make = |points: [Vec3; 3]| {
+        let mut bones = named(&["thigh.R", "hips", "thigh.L"], &points)
+            .bones()
+            .to_vec();
+        bones[0].parent = Some(1);
+        bones[1].parent = None;
+        Skeleton::new(bones).unwrap()
+    };
+    let a = make([[-1., 0., 0.], Z, X]);
+    let b = make([[0., -2., 1.], O, [0., 2., 1.]]);
+    let fit = align(&a, &b, &[Match(0), Match(1), Match(2)], Fit::Preserve).unwrap();
+    near(head(&fit.rig, 0), [0., -1., 1.]);
+    near(head(&fit.rig, 2), [0., 1., 1.]);
+}
+
+#[test]
+fn rest_fit_follows_deep_unmatched_links_and_rejects_bad_evidence() {
+    let a = line(30000);
+    let b = rig(&[(None, O), (Some(0), Y)]);
+    let mut links = vec![Ride; 30000];
+    links[0] = Match(0);
+    links[29999] = Match(1);
+    let fit = align(&a, &b, &links, Fit::Preserve).unwrap();
+    near(head(&fit.rig, 29999), [0., 29999., 0.]);
+    let missing = Skeleton::new(vec![Bone::named("missing")]).unwrap();
+    assert!(matches!(
+        align(&line(1), &missing, &[Match(0)], Fit::Target),
+        Err(Error::TargetHead(0))
+    ));
+    assert!(matches!(
+        align(&missing, &b, &[Ride], Fit::Height),
+        Err(Error::SourceHead(0))
+    ));
+}
