@@ -1,0 +1,23 @@
+# Measuring Unison
+
+Run `python scripts/verify.py --bench` after `cargo fetch --locked` to
+check the library and run all five synthetic benchmarks. To repeat one,
+use `cargo bench --locked --offline --bench animation` with its target name.
+
+| Target | Workload | What to compare |
+| --- | --- | --- |
+| [preview](../benches/preview.rs) | Match labels and aliases | [Construction versus a reused index](compatibility.md#direct-preview-measurement) |
+| [branches](../benches/branches.rs) | Compare forked strands | [Branch depth and ties](compatibility.md#branch-measurement) |
+| [intake](../benches/intake.rs) | Resolve imported joints | [Lookup distribution and repeated calls](blender-intake.md#positional-lookup-measurement) |
+| [pose](../benches/pose.rs) | Evaluate a plan with limb corrections | [Setup and warm frames](pose.md#cost) |
+| [animation](../benches/animation.rs) | Run long clips with and without contacts | [Median and tail latency](pose.md#animation-benchmark) |
+
+Record the commit, compiler, target, CPU and workload. Alternate baseline
+and candidate runs on the same machine. Compare output correctness before
+comparing timings. A change that drops tied candidates can look faster
+while changing what the author sees.
+
+Reuse the matcher and target analysis until the rig changes. Rebuild pose
+plans when bindings or rest data change. Keep a workspace per stream.
+Measure host evaluation, conversion, skinning and baking separately.
+Hosted runner timings vary with load and have no pass threshold.

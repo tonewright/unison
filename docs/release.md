@@ -1,27 +1,21 @@
-# Private release rehearsal
+# Verify a release candidate
 
-Unison is a Rust 2024 library. Rust 1.95 is the declared minimum and
-matches the pinned Contour math crate. Tests and examples are synthetic.
-Consumers need access to the pinned Contour repository or a populated
-Cargo cache. Neither host is needed to build or test the library.
+Use these checks before [tagging a release](../RELEASING.md). The root
+build fetches the pinned public Contour commit. It needs no host checkout.
+The [separate compatibility test](maestro-030.md) also uses private Unison.
 
 ## Check the working tree
 
-Install rustfmt and Clippy for the selected toolchain. On a new machine,
-populate Cargo's cache with `cargo fetch --locked` using authorized
-repository access. Run from the repository root with Python 3.10 or later.
+Follow [the setup instructions](../CONTRIBUTING.md#verification) to populate
+Cargo's cache. Run from the repository root with Python 3.10 or later.
 
 ```sh
 python scripts/verify.py
 python scripts/verify.py --bench
 ```
 
-The first command checks the resolved dependency graph, license and
-publication settings, formatting, build, debug and release tests including
-README examples, Clippy on all targets, rustdoc with warnings denied and
-each executable example. Cargo runs offline. The second command adds all
-five benchmarks. Compare measurements on the same machine under similar
-load. Timings are observations, with no speed threshold in the test suite.
+The second command adds all [five benchmarks](PERFORMANCE.md) to the
+standard suite. Cargo runs offline after the initial fetch.
 
 Use `--blender` once per installed executable to include the isolated
 [Blender round trip](blender-test.md). For example, on Windows use
@@ -60,11 +54,4 @@ Optional benchmark and Blender flags work on this command too.
   benchmark workload. Keep any host pin change separate. Synthetic tests
   cannot establish compatibility with all production rigs.
 
-## Distribution status
-
-Cargo publication is disabled. The library uses the exact Git revision
-of `contour-math` in Cargo.toml and Cargo.lock. Cargo registry packaging
-requires a version requirement and strips Git sources from the package
-manifest. A registry release needs a separately approved dependency and
-distribution strategy. Preserve the Git pin for this private workflow.
 The verifier does not tag, publish, push or change any host repository.

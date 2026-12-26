@@ -24,6 +24,10 @@
 #[doc = include_str!("../README.md")]
 struct Readme;
 
+#[cfg(doctest)]
+#[doc = include_str!("../docs/WORKFLOWS.md")]
+struct Workflows;
+
 pub mod chains;
 pub mod intake;
 mod matching;

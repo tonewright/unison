@@ -1,0 +1,18 @@
+# Source history
+
+Unison is distributed under [GPL-3.0-or-later](../LICENSE). The following
+guides identify the upstream revisions, files, attribution and changes
+made during extraction.
+
+| Area | Source and comparison |
+| --- | --- |
+| Bone aliases, twists and joint matching | [Overtone naming rules](compatibility.md#provenance) |
+| Weighted chains and branch selection | [Synthetic reference comparisons](compatibility.md#reference-checks) |
+| Intake, hierarchy repair and reach | [Source modules](compatibility.md#provenance) and [host integration](blender-intake.md) |
+| Rest alignment, pose evaluation and drivers | [Overtone pose comparison](pose.md#comparison-and-differences) |
+| Shared numeric types | [Contour dependency](DEPENDENCIES.md) |
+
+Keep the original copyright and SPDX notices when moving or adapting
+code. Record the source revision, original path, license, intentional
+differences and the synthetic case used for comparison in the relevant
+guide. Keep original assets and host checkouts outside this repository.

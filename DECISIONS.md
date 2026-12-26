@@ -1,0 +1,42 @@
+# Design decisions
+
+Search this index for the operation you are changing. Follow the links
+for the detailed rules, limits and tests.
+
+## Preserve input order
+
+A joint index identifies one row of one rig revision. Names can repeat
+and parents can appear later. Traversal may require parent-first order,
+but reordering the public rows would break host buffers and choices.
+See [row indices](docs/BOUNDARIES.md#row-indices-and-direction) and
+[validation tests](tests/skeleton.rs).
+
+## Report equal evidence
+
+Many source joints may correspond to one target. Equal candidates remain
+visible in target index order so a change in input order cannot decide a
+tie. Hierarchy narrowing is optional because some imports omit parents.
+Use explicit choices for author decisions. See [matching rules](docs/compatibility.md#direct-matcher-limits)
+and [preset fixtures](docs/maestro-030.md#reading-the-fixtures).
+
+## Separate recognition from edits
+
+Weight summaries and attachment votes are sufficient for chain analysis.
+Keeping the mesh in the caller lets multiple hosts use the same matcher.
+Branch comparisons retain competing longest paths where they disagree.
+See [weighted recognition](docs/compatibility.md#weighted-recognition)
+and [asymmetric forks](docs/compatibility.md#asymmetric-forks).
+
+## Compile the rig once
+
+Choose structural drivers and align rest frames when bindings change.
+Keep per-frame buffers in a separate workspace so callers can reuse the
+same plan across independent streams. Overlapping contacts need a shared
+solve. Check the residuals before applying a pose. See [plans and frame inputs](docs/pose.md)
+and [animation measurements](docs/pose.md#animation-benchmark).
+
+## Share the math type
+
+The public pose API exposes Contour's affine transform. Keep the Git
+source aligned across consumers to avoid distinct types with the same
+name. See [dependencies](docs/DEPENDENCIES.md).

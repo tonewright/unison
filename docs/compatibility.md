@@ -1,4 +1,4 @@
-# Scope and compatibility plan
+# Matching rules and compatibility
 
 Unison accepts validated joint forests, evidence and evaluated motion in
 memory. The library preserves original source indices throughout matching,
