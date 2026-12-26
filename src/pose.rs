@@ -13,6 +13,8 @@ use contour_math::{
 };
 use std::fmt;
 mod bind;
+mod lean;
+pub use lean::Span;
 mod reach;
 pub use bind::{bindings, follow, limbs};
 mod rest;
@@ -51,6 +53,8 @@ pub enum Error {
     Chain(usize),
     /// Invalid minimum displacement for hanging strands.
     InvalidLimit,
+    /// Invalid group of target spans.
+    Guide(usize),
 }
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -94,6 +98,16 @@ pub enum Binding {
         /// Fixed down direction in shared model space.
         down: Vec3,
     },
+    /// Follow heading plus a fraction of a weighted target direction.
+    /// Consecutive rows using the same guide share a single reference turn.
+    Lean {
+        /// Index into the span groups supplied to [Plan::with_guides].
+        guide: usize,
+        /// Absolute fraction along the chain, in [0,1].
+        along: f64,
+        /// Fixed down direction in shared model space.
+        down: Vec3,
+    },
 }
 
 /// A compiled, immutable plan. All hierarchy work and twist projections
@@ -109,6 +123,8 @@ pub struct Plan {
     goals: Vec<Goal>,
     targets: usize,
     required: Vec<usize>,
+    guides: Vec<Vec<lean::Segment>>,
+    lean_count: usize,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -118,6 +134,7 @@ enum Driver {
     Between(usize, f64, Option<Vec3>),
     Chain(usize, usize, Vec3),
     Hang(Vec3),
+    Lean(lean::Lean),
 }
 
 fn matched(b: Binding) -> Option<usize> {
@@ -170,6 +187,18 @@ impl Plan {
         bindings: &[Binding],
         limbs: &[Limb],
     ) -> Result<Self, Error> {
+        Self::with_guides(source, target, bindings, limbs, &[])
+    }
+
+    /// Compile with ordered groups of target spans for [Binding::Lean].
+    /// The caller supplies skeletal endpoints and positive weights only.
+    pub fn with_guides(
+        source: &Skeleton,
+        target: &Skeleton,
+        bindings: &[Binding],
+        limbs: &[Limb],
+        guides: &[Vec<Span>],
+    ) -> Result<Self, Error> {
         let n = source.bones().len();
         if bindings.len() != n {
             return Err(Error::Length);
@@ -190,6 +219,8 @@ impl Plan {
         let mut joint = rest.clone();
         let mut drivers = vec![Driver::Ride; n];
         let mut projected = vec![0.; n];
+        let guides = lean::compile(target, guides)?;
+        let mut lean_count = 0;
 
         // Verify each helper actually lies on the path to its indicated
         // lower match. A parent-first order need not be a DFS interval.
@@ -204,6 +235,31 @@ impl Plan {
                 }
                 Binding::Ride => Driver::Ride,
                 Binding::Hang { down } if parent[i].is_some() => Driver::Hang(dir(down)?),
+                Binding::Lean { guide, along, down }
+                    if guide < guides.len() && (0.0..=1.0).contains(&along) =>
+                {
+                    let p = parent[i].ok_or(invalid)?;
+                    let down = dir(down)?;
+                    let (slot, first) = match drivers[p] {
+                        Driver::Lean(up) if up.guide == guide => {
+                            if up.down != down {
+                                return Err(invalid);
+                            }
+                            (up.slot, false)
+                        }
+                        _ => {
+                            lean_count += 1;
+                            (lean_count - 1, true)
+                        }
+                    };
+                    Driver::Lean(lean::Lean {
+                        guide,
+                        along,
+                        down,
+                        slot,
+                        first,
+                    })
+                }
                 Binding::Chain {
                     target: t,
                     reference,
@@ -261,7 +317,13 @@ impl Plan {
                     used[t] = true;
                     used[r] = true;
                 }
-                Driver::Ride | Driver::Hang(_) => (),
+                Driver::Lean(lean) if lean.first => {
+                    for segment in &guides[lean.guide] {
+                        used[segment.span.first] = true;
+                        used[segment.span.last] = true;
+                    }
+                }
+                Driver::Ride | Driver::Hang(_) | Driver::Lean(_) => (),
             }
         }
         let required = used
@@ -279,6 +341,8 @@ impl Plan {
             goals,
             targets,
             required,
+            guides,
+            lean_count,
         })
     }
 
@@ -316,6 +380,7 @@ impl Plan {
         let n = self.order.len();
         work.out.resize(n, Affine::IDENTITY);
         work.motion.resize(n, Motion::default());
+        work.leans.resize(self.lean_count, (NO_TURN, NO_TURN));
         work.bends.clear();
         if !self.goals.is_empty() {
             work.bends.resize(n, None);
@@ -350,8 +415,15 @@ impl Plan {
             let turn = match self.drivers[i] {
                 Driver::Ride => None,
                 Driver::Match(t) => w.input[t].map(|m| m.q),
-                Driver::Hang(down) => {
-                    Some(mul(between(mat_vec(&to_matrix(up.q), down), down), up.q))
+                Driver::Hang(down) => Some(lean::heading(up.q, down)),
+                Driver::Lean(rule) => {
+                    if rule.first {
+                        w.leans[rule.slot] = rule
+                            .measure(up.q, &self.guides[rule.guide], now)
+                            .ok_or(Error::Geometry(i))?;
+                    }
+                    let (yaw, bend) = w.leans[rule.slot];
+                    Some(mul(slerp(NO_TURN, bend, rule.along), yaw))
                 }
                 Driver::Chain(t, r, axis) => w.input[t].zip(w.input[r]).map(|(bone, reference)| {
                     mul(up.q, swing(mul(conjugate(reference.q), bone.q), axis))
@@ -469,6 +541,7 @@ pub struct Workspace {
     out: Vec<Affine>,
     bends: Vec<Option<Quat>>,
     status: Vec<ReachStatus>,
+    leans: Vec<(Quat, Quat)>,
 }
 
 impl Workspace {

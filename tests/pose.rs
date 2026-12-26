@@ -488,3 +488,54 @@ fn reused_workspace_does_not_read_unused_targets_or_stale_corrections() {
     );
     assert_eq!(w.reaches(), [ReachStatus::Missing]);
 }
+
+#[test]
+fn weighted_spans_share_one_turn_and_drop_missing_contributions() {
+    let src = line(3);
+    let t = rig(&[(None, O), (Some(0), X), (Some(0), X)]);
+    let lean = |along| Lean {
+        guide: 0,
+        along,
+        down: Z,
+    };
+    let drivers = [Match(0), lean(0.5), lean(1.)];
+    let spans = vec![
+        Span {
+            first: 0,
+            last: 1,
+            weight: 3.,
+        },
+        Span {
+            first: 0,
+            last: 2,
+            weight: 1.,
+        },
+    ];
+    let p = Plan::with_guides(&src, &t, &drivers, &[], &[spans]).unwrap();
+    let mut w = Workspace::default();
+    let turned = Some(rotate(Z, FRAC_PI_2));
+    let out = p.pose_into(&[ID, turned, ID], &mut w).unwrap();
+    near(mat_vec(&out[1].m, X), rotate(Z, FRAC_PI_2 * 0.375).apply(X));
+    near(mat_vec(&out[2].m, X), rotate(Z, FRAC_PI_2 * 0.75).apply(X));
+    let out = p.pose_into(&[ID, turned, None], &mut w).unwrap();
+    near(mat_vec(&out[2].m, X), Y);
+    assert_eq!(
+        p.pose_into(&[ID, None, None], &mut w).unwrap(),
+        [Affine::IDENTITY; 3]
+    );
+    assert!(Plan::new(&src, &t, &drivers, &[]).is_err());
+    assert!(matches!(
+        Plan::with_guides(
+            &src,
+            &t,
+            &drivers,
+            &[],
+            &[vec![Span {
+                first: 1,
+                last: 1,
+                weight: 1.
+            }]]
+        ),
+        Err(Error::Guide(0))
+    ));
+}
