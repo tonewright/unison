@@ -84,10 +84,18 @@ The first pass places the source limb. The target endpoint supplies the
 goal, and its middle joint supplies the preferred side of the bend. The
 solver uses the current elbow or knee if the pole is collinear. It clamps
 unreachable distances to the two-link range, preserves both lengths and
-keeps the end joint's own turn. Only descendants of reach roots need a
-second pass. Overlapping reach subtrees are rejected. Inspect
+keeps the end joint's own turn. The second pass only visits subtrees whose
+goals need correction. Overlapping reach subtrees are rejected. Inspect
 `Workspace::reaches()` after success for reached, clamped, missing or
 degenerate goals.
+
+By default the first pass must already satisfy both positions exactly to
+skip a correction. For single-precision input, try
+`plan.with_reach_tolerance(1e-5)?`. The middle and end must both be within
+this fraction of the fully extended, posed limb length of their respective
+targets. This suppresses noise near extension while still allowing a pole
+change to reverse the bend. The status reports whether the requested
+distance was in range, even if the first pose was kept.
 
 ## Comparison and differences
 
@@ -125,7 +133,7 @@ require a caller decision. No Blender, game or real asset was exercised.
 
 ## Cost
 
-The plan stores a parent-first order and the subset affected by reaches.
+The plan stores a parent-first order and a separate list per reach subtree.
 Reverse traversals replace recursive descendant searches. At frame time
 only referenced targets are decoded. Workspace capacity is retained across
 calls. Very large target indices still require target-sized scratch storage.
@@ -136,3 +144,9 @@ target, reading all transforms took 127 µs per frame. Reading the referenced
 ones took 2.7 µs. Plan construction increased from about 1.1 to 1.9 µs in
 that case. For 256 matches on 256 targets both versions took about 22 µs
 per frame. These timings exclude alignment, I/O, host work and skinning.
+
+On the same 128-joint synthetic input with four disjoint reaches, splitting
+the second pass by limb and skipping satisfied goals reduced the median
+warm frame from 7.6 to 4.0 µs for zero corrections, 7.7 to 4.9 µs for
+one, and 7.7 to 7.4 µs for four. These are local results from seven batches
+of 1,000 frames per case, with identity input rotations.

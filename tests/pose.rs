@@ -617,3 +617,101 @@ fn modest_opposite_axis_roundoff_is_not_animation_scale() {
         }
     }
 }
+
+#[test]
+fn reach_tolerance_is_relative_opt_in_and_respects_the_pole() {
+    let line = line(3);
+    let plan = || Plan::new(&line, &line, &[Match(0), Match(1), Match(2)], &[ARM]).unwrap();
+    for invalid in [f64::NAN, -0.01, 1.01, f64::INFINITY] {
+        assert!(matches!(
+            plan().with_reach_tolerance(invalid),
+            Err(Error::ReachTolerance)
+        ));
+    }
+    let tolerant = plan().with_reach_tolerance(1e-5).unwrap();
+    for size in [0.01, 1., 100.] {
+        let uniform = Affine::scaled(size, O);
+        let scale = Some(uniform);
+        let offset = |v: Vec3| {
+            Some(Affine {
+                t: v.map(|c| size * c),
+                ..uniform
+            })
+        };
+        let noisy = [scale, offset([0., 1e-7, 0.]), offset([-1e-7, 0., 0.])];
+        // A tiny shortened endpoint can create a visible bend.
+        assert!(plan().pose(&noisy).unwrap()[1].apply(X)[1] > 1e-4 * size);
+        assert_eq!(tolerant.pose(&noisy).unwrap(), [uniform; 3]);
+        // A real goal still has to be solved at any scale.
+        let goal = [scale, scale, offset([-1., 1., 0.])];
+        near(
+            tolerant.pose(&goal).unwrap()[2].apply([2., 0., 0.]),
+            [size, size, 0.],
+        );
+    }
+
+    let bent = rig(&[(None, O), (Some(0), [1., 1., 0.]), (Some(1), [2., 0., 0.])]);
+    let plan = Plan::new(&bent, &bent, &[Match(0), Match(1), Match(2)], &[ARM])
+        .unwrap()
+        .with_reach_tolerance(1e-5)
+        .unwrap();
+    let out = plan.pose(&[ID, shifted([0., -2., 0.]), ID]).unwrap();
+    near(out[1].apply([1., 1., 0.]), [1., -1., 0.]);
+    near(out[2].apply([2., 0., 0.]), [2., 0., 0.]);
+}
+
+#[test]
+fn disjoint_reaches_can_alternate_corrections_without_stale_bends() {
+    let s = rig(&[
+        (Some(4), X),
+        (None, O),
+        (Some(0), [2., 0., 0.]),
+        (Some(1), X),
+        (None, O),
+        (Some(3), [2., 0., 0.]),
+        (Some(0), Y),
+        (Some(3), Y),
+    ]);
+    let links = [
+        Match(0),
+        Match(1),
+        Match(2),
+        Match(3),
+        Match(4),
+        Match(5),
+        Ride,
+        Ride,
+    ];
+    let left = Limb {
+        root: 4,
+        middle: 0,
+        end: 2,
+    };
+    let right = Limb {
+        root: 1,
+        middle: 3,
+        end: 5,
+    };
+    let plan = Plan::new(&s, &s, &links, &[left, right]).unwrap();
+    let mut work = Workspace::default();
+    for (a, b) in [(true, false), (false, true), (true, true), (false, false)] {
+        let mut frame = [ID; 8];
+        if a {
+            frame[2] = shifted([-1., 1., 0.]);
+        }
+        if b {
+            frame[5] = shifted([-1., -1., 0.]);
+        }
+        let out = plan.pose_into(&frame, &mut work).unwrap();
+        for (limb, rows) in [(left, [4, 0, 2, 6]), (right, [1, 3, 5, 7])] {
+            let single = Plan::new(&s, &s, &links, &[limb])
+                .unwrap()
+                .pose(&frame)
+                .unwrap();
+            for row in rows {
+                assert_eq!(out[row], single[row]);
+            }
+        }
+        assert_eq!(work.reaches(), [ReachStatus::Reached; 2]);
+    }
+}

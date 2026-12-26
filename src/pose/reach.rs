@@ -33,6 +33,7 @@ pub enum ReachStatus {
 #[derive(Debug)]
 pub(super) struct Goal {
     pub limb: Limb,
+    pub subtree: Vec<usize>,
     root: usize,
     bend: usize,
     end: usize,
@@ -46,9 +47,9 @@ pub(super) fn compile(
     limbs: &[Limb],
     links: &[Option<usize>],
     above: &[Option<usize>],
-) -> Result<(Vec<Goal>, Vec<usize>), Error> {
+) -> Result<Vec<Goal>, Error> {
     if limbs.is_empty() {
-        return Ok((Vec::new(), Vec::new()));
+        return Ok(Vec::new());
     }
     let mut goals = Vec::with_capacity(limbs.len());
     let mut affected = vec![None; links.len()];
@@ -65,6 +66,7 @@ pub(super) fn compile(
         }
         goals.push(Goal {
             limb,
+            subtree: Vec::new(),
             root,
             bend,
             end,
@@ -72,7 +74,6 @@ pub(super) fn compile(
             goal: target_head(target, end)?,
         });
     }
-    let mut again = Vec::new();
     for &i in &source.parent_first {
         if let Some(previous) = source.bones()[i].parent.and_then(|p| affected[p]) {
             if let Some(index) = affected[i] {
@@ -80,11 +81,11 @@ pub(super) fn compile(
             }
             affected[i] = Some(previous);
         }
-        if affected[i].is_some() {
-            again.push(i);
+        if let Some(index) = affected[i] {
+            goals[index].subtree.push(i);
         }
     }
-    Ok((goals, again))
+    Ok(goals)
 }
 
 type Solution = (ReachStatus, Option<(Quat, Quat)>);
@@ -95,6 +96,7 @@ impl Goal {
         joints: &[Vec3],
         first: &[Affine],
         now: &[Option<Affine>],
+        tolerance: f64,
     ) -> Result<Solution, Error> {
         use ReachStatus::*;
         let (Some(_), Some(b), Some(e)) = (now[self.root], now[self.bend], now[self.end]) else {
@@ -126,6 +128,12 @@ impl Goal {
         let max = upper + lower;
         let reach = d.clamp(min, max);
         let status = if d == reach { Reached } else { Clamped };
+        // Near a straight limb, tiny positional noise can become a much
+        // larger bend. Preserve FK only if the pole agrees as well.
+        let limit = tolerance * max;
+        if norm(sub(tip, goal)) <= limit && norm(sub(mid, pole)) <= limit {
+            return Ok((status, None));
+        }
         // At either limit the pole is irrelevant. Do not bend a straight
         // limb by adding an arbitrary epsilon to the requested distance.
         let desired = if reach == max {

@@ -53,6 +53,8 @@ pub enum Error {
     Chain(usize),
     /// Invalid minimum displacement for hanging strands.
     InvalidLimit,
+    /// Reach tolerance must be a finite fraction in `[0, 1]`.
+    ReachTolerance,
     /// Invalid group of target spans.
     Guide(usize),
 }
@@ -81,6 +83,7 @@ impl fmt::Display for Error {
             Self::InvalidLimit => {
                 f.write_str("hanging displacement must be finite and nonnegative")
             }
+            Self::ReachTolerance => f.write_str("expected a reach tolerance in [0, 1]"),
             Self::Guide(i) => write!(f, "invalid spans in guide {i}"),
         }
     }
@@ -139,7 +142,7 @@ pub enum Binding {
 #[derive(Debug)]
 pub struct Plan {
     order: Vec<usize>,
-    again: Vec<usize>,
+    reach_tolerance: f64,
     parent: Vec<Option<usize>>,
     carrier: Vec<Option<usize>>,
     joint: Vec<Vec3>,
@@ -330,7 +333,7 @@ impl Plan {
                 _ => return Err(invalid),
             };
         }
-        let (goals, again) = reach::compile(source, target, limbs, &links, &above)?;
+        let goals = reach::compile(source, target, limbs, &links, &above)?;
         // A small accessory can be driven by a handful of rows of a large
         // rig. Read each referenced target once, including chain references.
         let mut used = vec![false; targets];
@@ -357,7 +360,7 @@ impl Plan {
             .collect();
         Ok(Self {
             order: source.parent_first.clone(),
-            again,
+            reach_tolerance: 0.,
             parent,
             carrier,
             joint,
@@ -368,6 +371,18 @@ impl Plan {
             guides,
             lean_count,
         })
+    }
+
+    /// Preserve the first pose when both the middle and end are within
+    /// this fraction of the full limb length of their targets. Defaults
+    /// to zero. Useful for noisy single-precision input near extension.
+    /// Reach status still describes the requested distance.
+    pub fn with_reach_tolerance(mut self, fraction: f64) -> Result<Self, Error> {
+        if !(0.0..=1.0).contains(&fraction) {
+            return Err(Error::ReachTolerance);
+        }
+        self.reach_tolerance = fraction;
+        Ok(self)
     }
 
     /// Aligned pivots after twist projection, in original source order.
@@ -405,23 +420,15 @@ impl Plan {
         work.out.resize(n, Affine::IDENTITY);
         work.motion.resize(n, Motion::default());
         work.leans.resize(self.lean_count, (NO_TURN, NO_TURN));
-        work.bends.clear();
-        if !self.goals.is_empty() {
-            work.bends.resize(n, None);
-        }
-        self.pass(&self.order, now, work, false)?;
-        let mut changed = false;
+        self.pass(&self.order, now, work, None)?;
+        // Compilation rejects overlapping subtrees, so each correction
+        // can be applied immediately without touching any other goal.
         for g in &self.goals {
-            let (status, bend) = g.solve(&self.joint, &work.out, now)?;
+            let (status, bend) = g.solve(&self.joint, &work.out, now, self.reach_tolerance)?;
             work.status.push(status);
             if let Some((a, b)) = bend {
-                work.bends[g.limb.root] = Some(a);
-                work.bends[g.limb.middle] = Some(b);
-                changed = true;
+                self.pass(&g.subtree, now, work, Some((g.limb, a, b)))?;
             }
-        }
-        if changed {
-            self.pass(&self.again, now, work, true)?;
         }
         Ok(&work.out)
     }
@@ -431,7 +438,7 @@ impl Plan {
         order: &[usize],
         now: &[Option<Affine>],
         w: &mut Workspace,
-        corrected: bool,
+        correction: Option<(Limb, Quat, Quat)>,
     ) -> Result<(), Error> {
         for &i in order {
             let p = self.parent[i];
@@ -465,8 +472,12 @@ impl Plan {
                 w.motion[i] = up;
                 continue;
             };
-            if corrected && let Some(b) = w.bends[i] {
-                q = mul(b, q);
+            if let Some((limb, root, middle)) = correction {
+                if i == limb.root {
+                    q = mul(root, q);
+                } else if i == limb.middle {
+                    q = mul(middle, q);
+                }
             }
             let pivot = self.joint[i];
             let (to, size) = if let Some(c) = self.carrier[i] {
@@ -577,7 +588,6 @@ pub struct Workspace {
     input: Vec<Option<Motion>>,
     motion: Vec<Motion>,
     out: Vec<Affine>,
-    bends: Vec<Option<Quat>>,
     status: Vec<ReachStatus>,
     leans: Vec<(Quat, Quat)>,
 }
