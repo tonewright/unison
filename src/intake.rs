@@ -9,6 +9,8 @@ use crate::chains::{
 };
 use crate::{Choice, Gap, MatchError, Matcher, Outcome, Reason, Skeleton, Twists, names};
 use std::fmt;
+mod hierarchy;
+pub use hierarchy::{Prepared, Vote, centered};
 
 /// Caller-selected thresholds. Both rigs must be in aligned metre space.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,6 +30,22 @@ pub enum Error {
     Matching(MatchError),
     /// Invalid weight summaries or thresholds.
     Chains(ChainError),
+    /// Invalid proposed hierarchy or aligned coordinates.
+    Skeleton(crate::SkeletonError),
+    /// Equally plausible source representatives, holders or parents.
+    TiedSources(Vec<usize>),
+    /// Index of a malformed attachment vote.
+    Vote(usize),
+    /// Missing mass measurement between a member and its new anchor.
+    MissingShared(usize, usize),
+    /// A named bilateral pair needs a head on this row.
+    MissingHead(usize),
+}
+
+impl From<crate::SkeletonError> for Error {
+    fn from(e: crate::SkeletonError) -> Self {
+        Self::Skeleton(e)
+    }
 }
 
 impl From<MatchError> for Error {
@@ -45,6 +63,11 @@ impl fmt::Display for Error {
         match self {
             Self::Matching(e) => e.fmt(f),
             Self::Chains(e) => e.fmt(f),
+            Self::Skeleton(e) => e.fmt(f),
+            Self::TiedSources(rows) => write!(f, "source rows tied {rows:?}"),
+            Self::Vote(i) => write!(f, "invalid root attachment vote {i}"),
+            Self::MissingShared(i, j) => write!(f, "missing shared mass for {i} and {j}"),
+            Self::MissingHead(i) => write!(f, "missing head on joint {i}"),
         }
     }
 }
@@ -264,7 +287,7 @@ impl<'a> Intake<'a> {
         choices: &[Choice],
     ) -> Result<Resolution, Error> {
         let direct = self.direct(source, choices)?;
-        self.finish(source, rows, direct)
+        self.finish(source, rows, &direct)
     }
 
     fn direct(&self, source: &Skeleton, choices: &[Choice]) -> Result<Vec<Outcome>, Error> {
@@ -281,7 +304,7 @@ impl<'a> Intake<'a> {
         &self,
         source: &Skeleton,
         rows: &[Evidence],
-        direct: Vec<Outcome>,
+        direct: &[Outcome],
     ) -> Result<Resolution, Error> {
         let mut analysis = Chains::analyze(source, rows, self.rules.weights)?;
         let mut mine = vec![false; rows.len()];
@@ -293,6 +316,7 @@ impl<'a> Intake<'a> {
             } else if matches!(d, Outcome::Excluded | Outcome::Ambiguous { .. }) {
                 mine[i] = true;
             }
+            mine[i] &= rows[i].role != Role::Protected;
         }
         if mine.contains(&true) {
             analysis = masked(source, rows, &mine, self.rules.weights)?;

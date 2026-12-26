@@ -268,3 +268,161 @@ fn incomplete_evidence_and_bad_inputs_are_reported() {
         .is_err()
     );
 }
+
+#[test]
+fn secondary_neck_loses_the_structural_slot_only_in_prepared_view() {
+    let (b, t) = rig(&[NECK, HEAD]);
+    let (a, rows) = rig(&[NECK, HEAD, ("neck 1", Some(1), 0., 1.7, Body(0))]);
+    let intake = Intake::new(&b, &t, RULES).unwrap();
+    assert_eq!(
+        intake.resolve(&a, &rows, &[]).unwrap().rows[2],
+        hit(0, Method::Direct(Reason::Segment))
+    );
+    let plan = intake.prepare(&a, &[]).unwrap();
+    assert_eq!(plan.holders().collect::<Vec<_>>(), [Some(0), Some(1), None]);
+    assert_eq!(
+        plan.resolve(&rows).unwrap().rows[2],
+        hit(1, Method::Ancestor(1))
+    );
+    let plan = intake
+        .prepare(
+            &a,
+            &[
+                Choice::Pair {
+                    source: 2,
+                    target: 0,
+                },
+                Choice::Pair {
+                    source: 0,
+                    target: 0,
+                },
+            ],
+        )
+        .unwrap();
+    assert_eq!(
+        plan.holders().collect::<Vec<_>>(),
+        [Some(0), Some(1), Some(0)]
+    );
+}
+
+#[test]
+fn fold_the_shallowest_alias_then_reconnect_roots_and_measure_new_anchors() {
+    let (b, t) = rig(&[NECK, HEAD]);
+    let (a, rows) = rig(&[
+        ("頭", Some(2), 0., 1.2, Body(0)),
+        ("local", Some(0), 0., 0., Unknown),
+        ("head", None, 0., 1.25, Body(0)),
+        NECK,
+    ]);
+    let intake = Intake::new(&b, &t, RULES).unwrap();
+    let plan = intake.prepare(&a, &[]).unwrap();
+    assert_eq!(plan.representatives(), [2, 1, 2, 3]);
+    assert_eq!(plan.skeleton().bones()[1].parent, Some(2));
+    assert_eq!(plan.skeleton().bones()[2].parent, Some(3));
+    assert_eq!(a.bones()[1].parent, Some(0));
+    assert!(plan.resolve(&rows).is_err());
+    let roles = [Body(0), Unknown, Body(0), Body(0)];
+    let mass = [0., 1., 2., 1.];
+    assert_eq!(
+        plan.evidence(&roles, &mass, |_, _| None),
+        Err(Error::MissingShared(1, 2))
+    );
+    let samples = plan
+        .evidence(&roles, &mass, |i, p| {
+            assert_eq!((i, p), (1, 2));
+            Some(0.2)
+        })
+        .unwrap();
+    let out = plan.resolve(&samples).unwrap();
+    assert_eq!(out.rows[0], out.rows[2]);
+    assert_eq!(out.rows[1], hit(1, Method::Ancestor(2)));
+    assert_eq!(out.groups[0].shared_fraction, Some(0.2));
+}
+
+#[test]
+fn equal_depth_aliases_require_a_choice_and_exclusions_survive() {
+    let (b, t) = rig(&[NECK, HEAD]);
+    let (a, rows) = rig(&[NECK, HEAD, ("頭", Some(0), 0., 1.25, Body(0))]);
+    let intake = Intake::new(&b, &t, RULES).unwrap();
+    assert!(matches!(intake.prepare(&a,&[]),Err(Error::TiedSources(v)) if v==[1,2]));
+    let plan = intake.prepare(&a, &[Choice::Exclude(2)]).unwrap();
+    assert_eq!(plan.resolve(&rows).unwrap().rows[2], Decision::Excluded);
+}
+
+fn vote(holder: usize, mass: f64) -> Vote {
+    Vote {
+        root: 3,
+        holder,
+        mass,
+    }
+}
+#[test]
+fn attachment_prefers_shared_ancestor_then_mass_across_trees() {
+    for parent in [Some(0), None] {
+        let (a, rows) = rig(&[
+            NECK,
+            ("arm.L", parent, 0.2, 1., Body(1)),
+            ("arm.R", parent, -0.2, 1., Body(2)),
+            ("Cape", None, 0., 0., Unknown),
+        ]);
+        let intake = Intake::new(&a, &rows, RULES).unwrap();
+        // Keep the donor root out of the target vocabulary.
+        let (a, _) = rig(&[
+            NECK,
+            ("arm.L", parent, 0.2, 1., Body(1)),
+            ("arm.R", parent, -0.2, 1., Body(2)),
+            ("loose", None, 0., 0., Unknown),
+        ]);
+        let attach = |votes: &[Vote]| intake.prepare(&a, &[]).unwrap().with_votes(votes);
+        let plan = attach(&[vote(1, 0.5), vote(2, 0.75), vote(1, 0.5)]).unwrap();
+        let p = if parent.is_some() { 0 } else { 1 };
+        assert_eq!(plan.skeleton().bones()[3].parent, Some(p));
+        assert_eq!(
+            plan.resolve(&rows).unwrap().rows[3],
+            hit(p, Method::Ancestor(p))
+        );
+        if parent.is_none() {
+            assert!(
+                matches!(attach(&[vote(1,1.),vote(2,1.)]),Err(Error::TiedSources(ids)) if ids==[1,2])
+            );
+        }
+        for bad in [vote(1, 0.), vote(1, f64::NAN), vote(3, 1.), vote(40, 1.)] {
+            assert!(matches!(attach(&[bad]), Err(Error::Vote(0))));
+        }
+    }
+}
+
+#[test]
+fn never_attach_a_loose_root_to_its_own_descendant() {
+    let (b, t) = rig(&[NECK]);
+    let (a, _) = rig(&[
+        ("local", None, 0., 0., Unknown),
+        ("neck", Some(0), 0., 1., Body(0)),
+    ]);
+    let intake = Intake::new(&b, &t, RULES).unwrap();
+    let result = intake.prepare(&a, &[]).unwrap().with_votes(&[Vote {
+        root: 0,
+        holder: 1,
+        mass: 1.,
+    }]);
+    assert!(matches!(
+        result,
+        Err(Error::Skeleton(unison::SkeletonError::Cycle(_)))
+    ));
+}
+
+#[test]
+fn centering_averages_named_pairs_and_preserves_input_and_unknowns() {
+    let (a, _) = rig(&[
+        NECK,
+        ("左腕", Some(0), 3., 1., Body(1)),
+        ("upper arm.R", Some(0), -1., 3., Body(2)),
+        ("local", Some(0), 4., 1., Unknown),
+    ]);
+    let aligned = centered(&a, &[Body(0), Body(1), Body(2), Unknown]).unwrap();
+    assert_eq!(aligned.bones()[0].rest.unwrap().head, [1., 0., 1.]);
+    assert_eq!(aligned.bones()[1].rest.unwrap().head, [3., 0., 2.]);
+    assert_eq!(aligned.bones()[2].rest.unwrap().head, [-1., 0., 2.]);
+    assert_eq!(aligned.bones()[3], a.bones()[3]);
+    assert_eq!(a.bones()[0].rest.unwrap().head, [0., 0., 1.]);
+}
