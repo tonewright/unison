@@ -2,6 +2,9 @@
 name = "unison"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.95"
+repository = "https://github.com/tonewright/unison"
+readme = "README.md"
 publish = false
 license = "GPL-3.0-or-later"
 description = "In-memory skeleton analysis, rig correspondence and pose retargeting"

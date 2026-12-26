@@ -1,8 +1,9 @@
 # Scope and compatibility plan
 
-Keep one Rust library. First validate a forest of rest joints without sorting its rows.
-Then match prepared source and target skeletons and expose every decision by source index.
-Use only synthetic rigs. No host migration, file reader, FFI layer or executable service.
+Unison accepts validated joint forests, evidence and evaluated motion in
+memory. The library preserves original source indices throughout matching,
+intake and posing. Hosts own transport, storage, scene evaluation and edits.
+The [release checks](release.md) exercise this boundary on synthetic rigs.
 
 ## Reference at Overtone f1d095b11
 

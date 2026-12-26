@@ -1,11 +1,17 @@
 # Unison
 
-Unison is a standalone Rust library for matching rest skeletons in memory.
-It preserves bone indices and reports the evidence behind each decision.
-It can also distinguish free strands from body helpers and propose
-chain links. The optional intake resolver combines these decisions and
-measures how far strands extend. The pose module aligns rest rigs and
-retargets animation frames through a reusable plan.
+Unison is a private Rust library for in-memory skeleton correspondence
+and pose retargeting. The **source** receives motion. The **target**
+provides reference joints and animated transforms. Input row indices stay
+stable even when children appear before parents.
+
+| Task | Start with | Example |
+| --- | --- | --- |
+| Preview names and resolve ambiguous pairs | `Matcher` | [Independent consumers](examples/consumers.rs) |
+| Inspect weighted strands and choose paths | `chains::Chains` | [Branched strands](tests/branches.rs) |
+| Prepare imported groups and resolve weights | `intake::Intake` | [Intake](examples/intake.rs) |
+| Align rest poses and reach with separate limbs | `pose::Plan` | [Arm motion](examples/pose.rs) |
+| Hold several points on shared joints | `pose::ContactPlan` | [Simultaneous contacts](examples/contacts.rs) |
 
 ## Match two rigs
 
@@ -43,8 +49,10 @@ absolute joint origins in metres with +Z up, +X toward the subject's left and
 −Y forward. The optional basis multiplies column vectors and stores rows.
 Convert local or inverse bind transforms before calling.
 
-See `examples/consumers.rs` for independent Maestro and Borrow calls and
-`docs/compatibility.md` for the supported rules, gaps and source history.
+Use `Outcome::structural_target()` to separate structural matches from
+automatic twist destinations before binding a pose. Keep the full
+`Outcome` for preview and review. The [compatibility guide](docs/compatibility.md)
+describes supported rules, gaps and provenance.
 
 ## Inspect weighted strands
 
@@ -55,18 +63,20 @@ local names. The thresholds below are synthetic fixture inputs.
 ```rust
 use unison::{Bone, Skeleton, chains::{Chains, Evidence, Limits, Role, Status}};
 
-let rig = Skeleton::new(vec![
-    Bone::named("hips"),
-    Bone { parent: Some(0), ..Bone::default() },
-])?;
-let rows = [
-    Evidence { role: Role::Body(7), mass: 2., shared: 0. },
-    Evidence { role: Role::Unknown, mass: 1., shared: 0.75 },
-];
-let limits = Limits { min_mass: 1e-9, fork_mass: 1e-6, max_shared: 0.5 };
-let analysis = Chains::analyze(&rig, &rows, limits)?;
-assert_eq!(analysis.groups()[0].status, Status::BodyHelper);
-# Ok::<(), Box<dyn std::error::Error>>(())
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let rig = Skeleton::new(vec![
+        Bone::named("hips"),
+        Bone { parent: Some(0), ..Bone::default() },
+    ])?;
+    let rows = [
+        Evidence { role: Role::Body(7), mass: 2., shared: 0. },
+        Evidence { role: Role::Unknown, mass: 1., shared: 0.75 },
+    ];
+    let limits = Limits { min_mass: 1e-9, fork_mass: 1e-6, max_shared: 0.5 };
+    let analysis = Chains::analyze(&rig, &rows, limits)?;
+    assert_eq!(analysis.groups()[0].status, Status::BodyHelper);
+    Ok(())
+}
 ```
 
 Call `source.suggest(&target, mode)` on two analyses with aligned heads
@@ -96,7 +106,7 @@ and `Shape::path` to inspect tied paths. Pass a `chains::PathChoice` to
 `resolve_with_paths` to select one complete path.
 
 See `examples/intake.rs` for a complete in-memory batch and
-`docs/blender-intake.md` for decision order and compatibility checks.
+[the intake guide](docs/blender-intake.md) for decision order and compatibility checks.
 
 ## Retarget a pose
 
@@ -110,10 +120,12 @@ source rest space.
 
 Choose `ReachSpace::Relative` per limb to transfer fractional extension.
 Use `pose::ContactPlan` for several simultaneous point contacts on
-overlapping paths. Inspect `Workspace::contacts()` for any residuals.
+overlapping paths. Read `Workspace::transforms()` alongside `contacts()`
+or `reaches()`. Failed calls clear outputs and reports. A successful solve
+may still miss a requested position. Check each contact before baking.
 
 See `examples/pose.rs` for a complete wrist reach including conversion of
-absolute frames, and `docs/pose.md` for driver rules, constraints and
+absolute frames, and [the pose guide](docs/pose.md) for driver rules, constraints and
 the Overtone comparison.
 
 ## Boundaries
@@ -121,45 +133,32 @@ the Overtone comparison.
 | Owner | Responsibility |
 | --- | --- |
 | Unison | Analyze hierarchies, recognize bone roles, match joints and chains, and compute retargeting transforms. |
-| Contour | Compute geometry, project and transfer surface weights, and select and normalize influences. |
-| Inlay | Read and write glTF nodes, skins, accessors and inverse bind matrices. |
+| Contour | Supply math primitives, geometry, skinning, weight projection, seam matching, filling and smoothing. |
+| Cadenza | Fit garments and own morphs and corrections. |
+| Legato | Simulate secondary motion. |
+| Inlay | Own GLB storage and glTF skin accessors, including inverse bind matrices. |
 | Maestro | Read Blender scenes, present matches and apply edits through Blender. |
-| Overtone | Resolve game-specific reference data, palettes and limits, and own mod locks and writes. |
+| Overtone | Own game tables, character identity, palette decoding, formats, locks, writes and derive. |
 | Borrow | Coordinate conversion of a donor mod into a target mod, including its pieces, materials and authoring choices. |
 
 Maestro and Borrow can consume the same matching logic independently. Unison takes data in memory and has no dependency on either workflow. File decoding, game discovery and mod persistence belong to callers.
 
 ## Verify locally
 
-Unison uses the pinned `contour-math` crate for affine composition,
-rotation fitting, quaternion interpolation and swing/roll decomposition.
-The offline commands assume that revision is already in Cargo's cache.
-On a new machine with repository access, run `cargo fetch --locked` first.
-All tests and examples use synthetic data.
+Use Rust 1.95 or later with rustfmt and Clippy. The only runtime dependency
+is `contour-math` at a pinned Git revision. On a new machine with access,
+run `cargo fetch --locked` once. The following checks then run offline.
 
 ```sh
-cargo build --locked --offline
 cargo test --locked --offline
-cargo run --locked --offline --example consumers
-cargo run --locked --offline --example intake
-cargo run --locked --offline --example pose
 cargo clippy --locked --offline --all-targets -- -D warnings
-cargo fmt --check
-cargo bench --locked --offline --bench preview
-cargo bench --locked --offline --bench branches
-cargo bench --locked --offline --bench intake
-cargo bench --locked --offline --bench pose
-cargo bench --locked --offline --bench animation
+cargo run --locked --offline --example contacts
 ```
 
-The [optional Blender round trip](docs/blender-test.md) needs a local
-Blender executable. It reopens 481 frames of synthetic animation and
-checks fractional playback, six scale inheritance modes, asymmetric
-constraints and a fork with two IK chains sharing one joint. It compares
-linear and Preserve Volume skinning on four-segment B-Bones and vertices
-with up to four bone influences under moving, scaled and mirrored parents.
-
-The benchmarks measure direct matching, weighted forks, positional
-intake and pose evaluation on synthetic rigs. None makes timing assertions.
+[Release checks](docs/release.md) cover the full suite, benchmarks and
+a downstream build from a local source archive. The optional
+[Blender round trip](docs/blender-test.md) reopens 481 frames of synthetic
+motion and verifies fractional playback, coupled contacts and skinning.
+Blender and Python are test tools. The Rust library has no host dependency.
 
 Licensed under GPL-3.0-or-later. See `LICENSE` for the full text.

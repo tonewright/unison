@@ -127,6 +127,42 @@ targets. This suppresses noise near extension while still allowing a pole
 change to reverse the bend. The status reports whether the requested
 distance was in range, even if the first pose was kept.
 
+## Simultaneous contacts
+
+The [contacts example](../examples/contacts.rs) holds two hands and
+releases one. Run `cargo run --example contacts` to try it.
+
+Compile a forward kinematics plan with an empty reach list. Pass it to
+`ContactPlan::new(plan, root, &ends, tolerance, iterations)`. The root
+and endpoints are matched source joints. Each path follows the structural
+matches back to the root, skipping helpers. The root position stays fixed.
+A shared pivot receives one rotation across all active paths.
+
+Call `pose_into(now, &goals, &mut work)` with one optional point per
+endpoint, in aligned model metres. A host can hold a foot at a stored
+plant position or follow a moving handle. Pass `None` to release one.
+Active paths require their driver transforms. After success, inspect
+`work.contacts()` in caller order for residuals and reached flags.
+`work.contact_iterations()` counts accepted updates.
+
+Both plan types provide `pivots()`, `pose()` and `pose_into()`. The
+one-shot `pose()` returns owned transforms and discards all reports.
+Use the workspace method for verification or animation.
+
+The solver minimizes the sum of squared endpoint errors with equal
+weights. It uses damped least squares, matrix-free conjugate gradients
+and backtracking on the combined error. Rotations preserve segment
+lengths. Leaf endpoints retain their animated turns. An endpoint that
+is also a pivot may rotate to satisfy a downstream contact.
+
+No time history, joint limits, ground detection, root translation or
+orientation constraints are implied. Incompatible goals and singular
+poses can leave residuals. A miss does not prove a goal is impossible.
+For instance a perfectly straight chain asked to shorten in place
+may need a bent starting pose. Choose an iteration budget and inspect
+all reports before accepting a bake. See the [Blender example](../tests/blender.rs)
+for the shared stem with two additional hinges.
+
 ## Comparison and differences
 
 The algorithms adapt Overtone `12ae671bfbea9e2492832c0b17938245b6b79f5c`,
@@ -182,42 +218,6 @@ the second pass by limb and skipping satisfied goals reduced the median
 warm frame from 7.6 to 4.0 µs for zero corrections, 7.7 to 4.9 µs for
 one, and 7.7 to 7.4 µs for four. These are local results from seven batches
 of 1,000 frames per case, with identity input rotations.
-
-## Simultaneous contacts
-
-The [contacts example](../examples/contacts.rs) holds two hands and
-releases one. Run `cargo run --example contacts` to try it.
-
-Compile a forward kinematics plan with an empty reach list. Pass it to
-`ContactPlan::new(plan, root, &ends, tolerance, iterations)`. The root
-and endpoints are matched source joints. Each path follows the structural
-matches back to the root, skipping helpers. The root position stays fixed.
-A shared pivot receives one rotation across all active paths.
-
-Call `pose_into(now, &goals, &mut work)` with one optional point per
-endpoint, in aligned model metres. A host can hold a foot at a stored
-plant position or follow a moving handle. Pass `None` to release one.
-Active paths require their driver transforms. After success, inspect
-`work.contacts()` in caller order for residuals and reached flags.
-`work.contact_iterations()` counts accepted updates.
-
-Both plan types provide `pivots()`, `pose()` and `pose_into()`. The
-one-shot `pose()` returns owned transforms and discards all reports.
-Use the workspace method for verification or animation.
-
-The solver minimizes the sum of squared endpoint errors with equal
-weights. It uses damped least squares, matrix-free conjugate gradients
-and backtracking on the combined error. Rotations preserve segment
-lengths. Leaf endpoints retain their animated turns. An endpoint that
-is also a pivot may rotate to satisfy a downstream contact.
-
-No time history, joint limits, ground detection, root translation or
-orientation constraints are implied. Incompatible goals and singular
-poses can leave residuals. A miss does not prove a goal is impossible.
-For instance a perfectly straight chain asked to shorten in place
-may need a bent starting pose. Choose an iteration budget and inspect
-all reports before accepting a bake. See the [Blender example](../tests/blender.rs)
-for the shared stem with two additional hinges.
 
 ### Animation benchmark
 
