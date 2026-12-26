@@ -1,4 +1,4 @@
-//! In-memory rest skeletons. Indices always refer to the caller's original rows.
+#![doc = include_str!("../README.md")]
 
 mod matching;
 mod names;

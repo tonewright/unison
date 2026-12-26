@@ -1,12 +1,39 @@
 # Unison
 
-Unison is a planned Rust library for skeleton analysis, rig matching and retargeting. The first goal is to let two tools agree on how a source rig maps to a target rig without either tool having to run the other's workflow.
+Unison is a standalone Rust library for matching rest skeletons in memory.
+It preserves bone indices and reports the evidence behind each decision.
+Retargeting and matching strands by shape are future work.
 
-## First use case
+## Match two rigs
 
-Given two rest skeletons, match their bones. A caller supplies joint names, parent relationships, rest transforms in a common coordinate system and optional evidence from a weighted mesh. A caller can explicitly pair a bone or leave it unmapped.
+```rust
+use unison::{Bone, Matcher, Outcome, Reason, Skeleton, Twists};
 
-Return the correspondence and the reason for each match. Report ambiguous and unmapped bones so an editor can ask for a decision before changing a mesh. Keep source and target indices stable.
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let source = Skeleton::new(vec![Bone::named("左足"), Bone::named("足D.L")])?;
+    let target = Skeleton::new(vec![Bone::named("thigh.R"), Bone::named("thigh.L")])?;
+    let rows = Matcher::new(&target).correspond(&source, &[], Twists::Defer)?;
+    assert_eq!(rows, vec![Outcome::Matched { target: 1, reason: Reason::Alias }; 2]);
+    Ok(())
+}
+```
+
+Each result belongs to the source row at that index. Multiple rows can match
+the same target. Literal names win over aliases for ordinary joints. Equal
+candidates stay ambiguous. An unresolved row may point to a matched **source**
+ancestor for review. An exclusion or ambiguity stops that lookup.
+
+Pass `Choice::Pair { source, target }` or `Choice::Exclude(source)` in the
+second argument to resolve a row explicitly. Invalid indices, repeated choices
+for one source and invalid twist radii fail the call.
+
+Parents can follow children. Missing names and rest frames are allowed. Supply
+absolute joint origins in metres with +Z up, +X toward the subject's left and
+−Y forward. The optional basis multiplies column vectors and stores rows.
+Convert local or inverse bind transforms before calling.
+
+See `examples/consumers.rs` for independent Maestro and Borrow calls and
+`docs/compatibility.md` for the supported rules, gaps and source history.
 
 ## Boundaries
 
@@ -21,6 +48,16 @@ Return the correspondence and the reason for each match. Report ambiguous and un
 
 Maestro and Borrow can consume the same matching logic independently. Unison takes data in memory and has no dependency on either workflow. File decoding, game discovery and mod persistence belong to callers.
 
-## First compatibility checks
+## Verify locally
 
-Use small synthetic rigs to verify exact matches, renamed bones, explicit exclusions, twist bones, unnamed chains and ambiguous pairs. Compare results with existing mesh intake and borrowing behavior before migrating either consumer.
+The crate uses the standard library only. Tests and examples use synthetic data.
+
+```sh
+cargo build --locked --offline
+cargo test --locked --offline
+cargo run --locked --offline --example consumers
+cargo clippy --locked --offline --all-targets -- -D warnings
+cargo fmt --check
+```
+
+Licensed under GPL-3.0-or-later. See `LICENSE` for the full text.
