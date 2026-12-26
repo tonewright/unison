@@ -599,21 +599,21 @@ fn modest_opposite_axis_roundoff_is_not_animation_scale() {
     let p = Plan::new(&s, &s, &[Match(0)], &[]).unwrap();
     let turn = rotate(Z, 0.6);
     for size in [0.01, 1., 100.] {
-        let noisy = |e| {
-            turn.then_after(&Affine::posed(
-                [1., 0., 0., 0.],
-                O,
-                [size, size * (1. + e), size * (1. - e)],
-            ))
-        };
-        let out = p.pose(&[Some(noisy(9e-6))]).unwrap();
-        for axis in [X, Y, Z] {
-            near(out[0].apply(axis), turn.apply(axis.map(|x| x * size)));
-        }
         let mut shear = Affine::scaled(size, O);
         shear.m[0][2] = size * 3e-5;
-        for bad in [noisy(1.1e-5), shear] {
-            assert_eq!(p.pose(&[Some(bad)]), Err(Error::Frame(0)));
+        assert_eq!(p.pose(&[Some(shear)]), Err(Error::Frame(0)));
+
+        for axis in 0..3 {
+            let noisy = |e| {
+                let mut scales = [size, size * (1. + e), size * (1. - e)];
+                scales.rotate_left(axis);
+                turn.then_after(&Affine::posed([1., 0., 0., 0.], O, scales))
+            };
+            let out = p.pose(&[Some(noisy(9e-6))]).unwrap();
+            for v in [X, Y, Z] {
+                near(out[0].apply(v), turn.apply(v.map(|x| x * size)));
+            }
+            assert_eq!(p.pose(&[Some(noisy(1.1e-5))]), Err(Error::Frame(0)));
         }
     }
 }

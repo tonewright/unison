@@ -550,20 +550,29 @@ impl Motion {
         if a.m == contour_math::IDENTITY3 {
             return Some(Self::default());
         }
-        let size = norm(column(&a.m, 0));
+        // Evaluated rotations can stretch one axis slightly while shortening
+        // another. A single column is a biased estimate of the common scale.
+        let columns = [0, 1, 2].map(|i| column(&a.m, i));
+        let lengths = columns.map(norm);
+        let size = lengths.iter().sum::<f64>() / 3.;
         if !size.is_finite() || size <= 1e-12 {
             return None;
         }
-        let [x, y, z] = [0, 1, 2].map(|i| scale(column(&a.m, i), 1. / size));
-        // A squared length or a cross product can double the error of
-        // a single column. Resolve borderline frames against the nearest
-        // proper rotation, without paying for an SVD on clean inputs.
+        let [x, y, z] = columns.map(|v| scale(v, 1. / size));
+        if dot(cross(x, y), z) <= 0. {
+            return None;
+        }
+        // Screen all axes symmetrically. Only borderline inputs need
+        // the nearest proper rotation and a per-column residual check.
         const TOL: f64 = 1e-5;
-        let error = (dot(y, y) - 1.)
+        let error = (dot(x, x) - 1.)
             .abs()
+            .max((dot(y, y) - 1.).abs())
+            .max((dot(z, z) - 1.).abs())
             .max(dot(x, y).abs())
-            .max(norm(sub(cross(x, y), z)));
-        if error > 4. * TOL {
+            .max(dot(y, z).abs())
+            .max(dot(z, x).abs());
+        if error > 3. * TOL {
             return None;
         }
         let normalized = contour_math::transpose(&[x, y, z]);
