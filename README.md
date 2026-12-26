@@ -4,7 +4,8 @@ Unison is a standalone Rust library for matching rest skeletons in memory.
 It preserves bone indices and reports the evidence behind each decision.
 It can also distinguish free strands from body helpers and propose
 chain links. The optional intake resolver combines these decisions and
-measures how far strands extend. Retargeting remains future work.
+measures how far strands extend. The pose module aligns rest rigs and
+retargets animation frames through a reusable plan.
 
 ## Match two rigs
 
@@ -89,6 +90,20 @@ and `Shape::path` to inspect tied paths. Pass a `chains::PathChoice` to
 See `examples/intake.rs` for a complete in-memory batch and
 `docs/blender-intake.md` for decision order and compatibility checks.
 
+## Retarget a pose
+
+The **source** is the rig being moved. The **target** supplies the motion.
+Use structural matches from `Prepared::holders()` or explicit
+`pose::Binding` rows. Call `pose::align` once for rest placement, then
+compile `pose::Plan::new` against the aligned source. For each frame,
+pass target model-space rest-to-now transforms to `Plan::pose_into`
+with a reusable `pose::Workspace`. The output transforms start in aligned
+source rest space.
+
+See `examples/pose.rs` for a complete wrist reach including conversion of
+absolute frames, and `docs/pose.md` for driver rules, constraints and
+the Overtone comparison.
+
 ## Boundaries
 
 | Owner | Responsibility |
@@ -104,21 +119,27 @@ Maestro and Borrow can consume the same matching logic independently. Unison tak
 
 ## Verify locally
 
-The crate uses the standard library only. Tests and examples use synthetic data.
+Unison uses the pinned `contour-math` crate for affine composition,
+rotation fitting, quaternion interpolation and swing/roll decomposition.
+The offline commands assume that revision is already in Cargo's cache.
+On a new machine with repository access, run `cargo fetch --locked` first.
+All tests and examples use synthetic data.
 
 ```sh
 cargo build --locked --offline
 cargo test --locked --offline
 cargo run --locked --offline --example consumers
 cargo run --locked --offline --example intake
+cargo run --locked --offline --example pose
 cargo clippy --locked --offline --all-targets -- -D warnings
 cargo fmt --check
 cargo bench --locked --offline --bench preview
 cargo bench --locked --offline --bench branches
 cargo bench --locked --offline --bench intake
+cargo bench --locked --offline --bench pose
 ```
 
-The benchmarks measure direct matching, weighted forks and positional
-intake on synthetic rigs. None makes timing assertions.
+The benchmarks measure direct matching, weighted forks, positional
+intake and pose evaluation on synthetic rigs. None makes timing assertions.
 
 Licensed under GPL-3.0-or-later. See `LICENSE` for the full text.

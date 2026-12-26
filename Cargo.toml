@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 license = "GPL-3.0-or-later"
-description = "In-memory rest skeleton analysis and bone correspondence"
+description = "In-memory skeleton analysis, rig correspondence and pose retargeting"
 
 [dependencies]
 contour-math = { git = "https://github.com/tonewright/contour", rev = "5c1060851b41883cb73b89d4a93c82c1dde4cb13" }

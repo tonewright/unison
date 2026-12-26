@@ -53,7 +53,7 @@ ambiguous, deferred and excluded rows out of those groups.
 
 The host retains character selection and the same-skeleton decision. The
 separate intake API provides centering, proximity, inheritance and
-attachment. Retargeting transforms remain future work.
+attachment. The [pose guide](pose.md) covers retargeting transforms.
 The host supplies all thresholds. See Overtone's TAKEN-IN, TOOL-SKELETONS,
 STATED-GROUPS, HAND-RENAMES, ONE-SKELETON, LAID-CLOTH and OWN-STRANDS decisions.
 
@@ -127,7 +127,7 @@ Use `Chains::suggest_with_paths` or `Intake::resolve_with_paths` to choose
 a target root and longest tip per eligible source group. A stale selection
 returns `ChainError::Path`, a new variant for exhaustive matches.
 See the [intake guide](blender-intake.md) for final decisions and checks.
-Pose consumers will still need validated bend reference indices.
+`pose::follow` derives and validates bend references from accepted swings.
 
 ## Reference checks
 
