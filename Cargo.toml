@@ -13,3 +13,7 @@ missing_docs = "deny"
 [[bench]]
 name = "preview"
 harness = false
+
+[[bench]]
+name = "branches"
+harness = false

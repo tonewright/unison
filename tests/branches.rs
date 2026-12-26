@@ -227,3 +227,48 @@ fn pinned_comparison_grid_uses_complete_path_lengths() {
     }
     assert_eq!(checks, 3402);
 }
+
+#[test]
+fn nested_forks_and_reordered_source_keep_per_joint_candidates() {
+    // All three leaves reach depth eight. The shorter spur at row 7 is ineligible.
+    let dst = [(0, 0), (1, 2), (2, 5), (2, 8), (3, 8), (3, 8), (1, 7)];
+    let src = [(0, 0), (4, 8), (1, 1), (1, 2), (4, 5)];
+    let rows = links(&src, &dst, HAIR, Mode::Declared);
+    assert_eq!(rows[0], Ok(1));
+    assert_eq!(rows[1], Err(Review::Tie(Comparison::Path, vec![4, 5, 6])));
+    assert_eq!(rows[2], Err(Review::Tie(Comparison::Fraction, vec![1, 2])));
+    assert_eq!(rows[3], Ok(2));
+    assert_eq!(rows[4], Err(Review::Tie(Comparison::Path, vec![2, 3, 4])));
+}
+
+#[test]
+fn bent_target_uses_three_dimensional_edge_lengths() {
+    let src = rig(&[(0, 0), (1, 5), (2, 8)]);
+    let mut dst = rig(&[(0, 0), (1, 6), (1, 0), (3, 3)]).bones().to_vec();
+    // Offset 3/8 along X and 4/8 along Y, then descend 3/8.
+    for i in [3, 4] {
+        let p = &mut dst[i].rest.as_mut().unwrap().head;
+        p[0] += 0.375;
+        p[1] += 0.5;
+    }
+    let dst = Skeleton::new(dst).unwrap();
+    let groups = analyze(&src, HAIR)
+        .suggest(&analyze(&dst, HAIR), Mode::Declared)
+        .unwrap();
+    let Ok(Mapping::Swing { joints, .. }) = &groups[0].mapping else {
+        panic!()
+    };
+    assert_eq!(joints[1].target, Ok(3));
+    assert_eq!(joints[2].target, Ok(4));
+}
+
+#[test]
+fn singleton_targets_and_sources_keep_the_root_rule() {
+    let single = [(0, 0)];
+    let fork = [(0, 0), (1, 3), (1, 3)];
+    assert_eq!(links(&single, &fork, HAIR, Mode::Declared), [Ok(1)]);
+    assert_eq!(
+        links(&fork, &single, HAIR, Mode::Declared),
+        [Ok(1), Ok(1), Ok(1)]
+    );
+}

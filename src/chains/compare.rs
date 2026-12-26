@@ -154,26 +154,6 @@ impl Best {
     }
 }
 
-// Target joint fractions are nondecreasing. Include coincident heads and
-// both sides of a midpoint, without rescanning a long path for each joint.
-fn along(members: &[usize], path: &[f64], f: f64) -> Result<usize, Review> {
-    let pos = path.partition_point(|&x| x < f);
-    let (left, right) = path.split_at(pos);
-    let before = left.last().map_or(f64::INFINITY, |x| f - x);
-    let after = right.first().map_or(f64::INFINITY, |x| x - f);
-    let gap = before.min(after);
-    let start = left.partition_point(|x| f - x > gap);
-    let end = pos + right.partition_point(|x| x - f <= gap);
-    match &members[start..end] {
-        [joint] => Ok(*joint),
-        tied => {
-            let mut ids = tied.to_vec();
-            ids.sort_unstable();
-            Err(Review::Tie(Comparison::Fraction, ids))
-        }
-    }
-}
-
 struct Candidate<'a> {
     group: &'a Chain,
     kind: Kind,

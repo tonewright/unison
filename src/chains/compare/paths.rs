@@ -1,7 +1,7 @@
 //! Distances follow parent edges. Target choices use complete root-to-tip
 //! lengths, including every path tied for the maximum.
 
-use super::{Chain, Chains, Comparison, Joint, Review, along, distance, finite, head};
+use super::{Chain, Chains, Comparison, Joint, Review, distance, finite, head};
 
 fn parent(rig: &Chains<'_>, group: &Chain, i: usize) -> usize {
     // All non-root members were admitted through a parent in this group.
@@ -108,7 +108,7 @@ impl TargetPath {
             next[p] = Some(next[p].map_or(d, |old| old.max(d)));
         }
         let mut previous = vec![None; n];
-        let mut windows = Vec::new();
+        let mut windows = Vec::with_capacity(n);
         for i in 0..n {
             if tips[i] == 0 {
                 continue;
@@ -149,19 +149,53 @@ impl TargetPath {
             Self::Single {
                 members,
                 depth: path,
-            } => Ok(group
-                .members
-                .iter()
-                .copied()
-                .zip(depth)
-                .map(|(source, f)| Joint {
-                    source,
-                    target: along(members, path, f),
-                })
-                .collect()),
+            } => Ok(single_links(group, &depth, members, path)),
             Self::Tied { windows, .. } => Ok(tied_links(group, &depth, windows)),
         }
     }
+}
+
+fn single_links(group: &Chain, depth: &[f64], members: &[usize], path: &[f64]) -> Vec<Joint> {
+    // For dense, ordered queries walk the target just once. Sparse queries
+    // and source forks that revisit earlier depths use binary search.
+    let ordered = depth.len() >= path.len() && depth.is_sorted();
+    let mut pos = 0;
+    group
+        .members
+        .iter()
+        .zip(depth)
+        .map(|(&source, &d)| {
+            if ordered {
+                while pos < path.len() && path[pos] < d {
+                    pos += 1;
+                }
+            } else {
+                pos = path.partition_point(|&x| x < d);
+            }
+            let (left, right) = path.split_at(pos);
+            let before = left.last().map_or(f64::INFINITY, |x| d - x);
+            let after = right.first().map_or(f64::INFINITY, |x| x - d);
+            let gap = before.min(after);
+            // Expand only across winners, including coincident joints.
+            let mut start = pos;
+            let mut end = pos;
+            while start > 0 && d - path[start - 1] == gap {
+                start -= 1;
+            }
+            while end < path.len() && path[end] - d == gap {
+                end += 1;
+            }
+            let target = match &members[start..end] {
+                [joint] => Ok(*joint),
+                tied => {
+                    let mut ids = tied.to_vec();
+                    ids.sort_unstable();
+                    Err(Review::Tie(Comparison::Fraction, ids))
+                }
+            };
+            Joint { source, target }
+        })
+        .collect()
 }
 
 fn tied_links(group: &Chain, depth: &[f64], windows: &[Window]) -> Vec<Joint> {
@@ -169,39 +203,65 @@ fn tied_links(group: &Chain, depth: &[f64], windows: &[Window]) -> Vec<Joint> {
     // Charge repeated work to the alternatives actually returned.
     let mut order: Vec<_> = (0..depth.len()).collect();
     order.sort_unstable_by(|&a, &b| depth[a].total_cmp(&depth[b]));
-    let mut hits = vec![(true, Vec::new()); depth.len()];
-    for w in windows {
-        let start = w.before.map_or(0, |prev| {
-            order.partition_point(|&i| depth[i] - prev < w.depth - depth[i])
-        });
-        let end = w.after.map_or(order.len(), |next| {
-            order.partition_point(|&i| depth[i] - w.depth <= next - depth[i])
-        });
-        for &i in &order[start..end] {
-            hits[i].0 &= w.common;
-            hits[i].1.push(w.joint);
-        }
-    }
-    group
+    let mut links: Vec<_> = group
         .members
         .iter()
-        .copied()
-        .zip(hits)
-        .map(|(source, (common, mut ids))| {
-            let target = match ids.as_slice() {
-                [only] => Ok(*only),
-                [] => Err(Review::Geometry),
-                _ => {
-                    ids.sort_unstable();
-                    let by = if common {
+        .map(|&source| Joint {
+            source,
+            target: Err(Review::NoTarget),
+        })
+        .collect();
+    // The shared trunk's windows move forward together. Walk each boundary
+    // once there, then binary search on branches whose depths can interleave.
+    let (mut start, mut end) = (0, 0);
+    for w in windows {
+        let earlier = |&i: &usize| {
+            w.before
+                .is_some_and(|prev| depth[i] - prev < w.depth - depth[i])
+        };
+        let through = |&i: &usize| {
+            w.after
+                .is_none_or(|next| depth[i] - w.depth <= next - depth[i])
+        };
+        if w.common {
+            while start < order.len() && earlier(&order[start]) {
+                start += 1;
+            }
+            while end < order.len() && through(&order[end]) {
+                end += 1;
+            }
+        } else {
+            start = order.partition_point(earlier);
+            end = order.partition_point(through);
+        }
+        for &i in &order[start..end] {
+            let target = &mut links[i].target;
+            // Write the usual single result in place. Common joints precede
+            // every fork, so the first non-common hit makes any tie a path tie.
+            match target {
+                Err(Review::NoTarget) => *target = Ok(w.joint),
+                Ok(first) => {
+                    let by = if w.common {
                         Comparison::Fraction
                     } else {
                         Comparison::Path
                     };
-                    Err(Review::Tie(by, ids))
+                    *target = Err(Review::Tie(by, vec![*first, w.joint]));
                 }
-            };
-            Joint { source, target }
-        })
-        .collect()
+                Err(Review::Tie(by, ids)) => {
+                    if !w.common {
+                        *by = Comparison::Path;
+                    }
+                    ids.push(w.joint);
+                }
+                _ => unreachable!("only matches and ties are accumulated"),
+            }
+        }
+    }
+    for link in &mut links {
+        if let Err(Review::Tie(_, ids)) = &mut link.target {
+            ids.sort_unstable();
+        }
+    }
+    links
 }
