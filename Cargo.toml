@@ -3,6 +3,7 @@ name = "unison"
 version = "0.1.0"
 edition = "2024"
 publish = false
+license = "GPL-3.0-or-later"
 description = "In-memory rest skeleton analysis and bone correspondence"
 
 [lints.rust]
