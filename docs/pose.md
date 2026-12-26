@@ -78,6 +78,19 @@ reusing the workspace. Given a result `delta[i]` and an alignment `fit`,
 apply `delta[i].then_after(&fit.transforms[i])` to original source rest
 points. If the rest alignment was baked already, apply only `delta[i]`.
 
+### Sampling in an animated scene
+
+Use the host's evaluated pose after constraints at the requested time.
+Keep armature object placement separate when both rigs already share
+model coordinates. An object can be mirrored or sheared in world space
+while its bone deltas are valid in armature space. A constraint that
+introduces actual shear in a referenced delta can still cause `Error::Frame`.
+
+A plan has no clock or keyframe history. Reuse it for fractional samples,
+including when scrubbing backwards. Interpolating a baked action between
+two solves can miss a bend near full extension. The [Blender test](blender-test.md)
+compares playback with independent solves at times omitted from the bake.
+
 ### Two-link reach
 
 The first pass places the source limb. The target endpoint supplies the

@@ -140,8 +140,10 @@ cargo bench --locked --offline --bench pose
 ```
 
 An [optional Blender round trip](docs/blender-test.md) builds synthetic
-rigs, retargets two motions, bakes actions and verifies the reopened
-scene. It requires a local Blender executable.
+rigs, retargets constrained motion and checks the reopened actions at
+integer and fractional frames. It also checks skinned vertices in world
+space under moving, scaled and mirrored parents. It requires a local
+Blender executable.
 
 The benchmarks measure direct matching, weighted forks, positional
 intake and pose evaluation on synthetic rigs. None makes timing assertions.
