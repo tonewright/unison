@@ -483,3 +483,30 @@ fn branch_evidence_narrows_ties_only_when_requested_and_supported() {
         matched(1, Reason::Override)
     );
 }
+
+#[test]
+fn structural_targets_distinguish_automatic_twists_from_explicit_pairs() {
+    for reason in [Reason::Limb, Reason::NearbyTwist, Reason::NearestOnLimb] {
+        assert_eq!(matched(1, reason).structural_target(), None);
+    }
+    assert_eq!(ambiguous(&[0, 1], Reason::Alias).structural_target(), None);
+    assert_eq!(Outcome::Excluded.structural_target(), None);
+    let source = rig(&["mixamorig:LeftArm", "腕捩1.L", "DEF-forearm.L"]);
+    let target = rig(&["forearm.L", "upper arm.L"]);
+    let rows = Matcher::new(&target)
+        .correspond(
+            &source,
+            &[Pair {
+                source: 1,
+                target: 1,
+            }],
+            Twists::Defer,
+        )
+        .unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(Outcome::structural_target)
+            .collect::<Vec<_>>(),
+        [Some(1), Some(1), Some(0)]
+    );
+}

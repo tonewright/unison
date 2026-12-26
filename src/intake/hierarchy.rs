@@ -73,7 +73,7 @@ fn fold(source: &Skeleton, direct: &mut [Outcome]) -> Result<(Skeleton, Vec<usiz
         // Semantic aliases may cross namespaces for matching. Folding
         // changes weight ownership, so retain scope and distinct holders.
         let scope = label.rsplit_once(':').map(|(prefix, _)| prefix);
-        let key = (scope, names::word(label), anchor_match(&direct[i]));
+        let key = (scope, names::word(label), direct[i].structural_target());
         let group = *names.entry(key).or_insert_with(|| {
             groups.push(Vec::new());
             groups.len() - 1
@@ -108,7 +108,7 @@ fn reconnect(
 ) -> Result<Skeleton, Error> {
     let mut holders = vec![Vec::new(); target.bones().len()];
     for (i, d) in direct.iter().enumerate() {
-        if let Some(t) = anchor_match(d) {
+        if let Some(t) = d.structural_target() {
             holders[t].push(i);
         }
     }
@@ -133,7 +133,7 @@ fn reconnect(
         if tree[i] != i {
             continue;
         }
-        let mut ancestor = anchor_match(&direct[i]).and_then(|t| up[t]);
+        let mut ancestor = direct[i].structural_target().and_then(|t| up[t]);
         while let Some(t) = ancestor {
             let eligible: Vec<_> = holders[t]
                 .iter()
@@ -210,7 +210,7 @@ impl Prepared<'_, '_> {
     }
     /// Direct holder for each source row, without twists or fallbacks.
     pub fn holders(&self) -> impl Iterator<Item = Option<usize>> + '_ {
-        self.direct.iter().map(anchor_match)
+        self.direct.iter().map(Outcome::structural_target)
     }
 
     /// Attach loose roots to the deepest common ancestor of contributing
@@ -227,7 +227,11 @@ impl Prepared<'_, '_> {
                 || root >= self.direct.len()
                 || self.rig.bones()[root].parent.is_some()
                 || !matches!(self.direct[root], Outcome::Unresolved { .. })
-                || self.direct.get(holder).and_then(anchor_match).is_none()
+                || self
+                    .direct
+                    .get(holder)
+                    .and_then(Outcome::structural_target)
+                    .is_none()
             {
                 return Err(Error::Vote(i));
             }
@@ -288,7 +292,8 @@ impl Prepared<'_, '_> {
             if matches!(
                 self.direct[i],
                 Outcome::Excluded | Outcome::Ambiguous { .. }
-            ) || (anchor_match(&self.direct[i]).is_some() && !matches!(roles[i], Role::Body(_)))
+            ) || (self.direct[i].structural_target().is_some()
+                && !matches!(roles[i], Role::Body(_)))
             {
                 rows[i].role = Role::Protected;
             }

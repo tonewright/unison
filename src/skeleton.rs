@@ -157,26 +157,42 @@ impl Skeleton {
 }
 
 // Half-open subtree intervals for arbitrary input order.
-pub(crate) fn intervals(s: &Skeleton) -> (Vec<usize>, Vec<usize>) {
-    let n = s.bones().len();
-    let mut size = vec![1; n];
-    for &i in s.parent_first.iter().rev() {
-        if let Some(p) = s.bones()[i].parent {
-            size[p] += size[i];
+pub(crate) struct Subtrees {
+    start: Vec<usize>,
+    end: Vec<usize>,
+}
+
+impl Subtrees {
+    pub(crate) fn contains(&self, root: usize, joint: usize) -> bool {
+        (self.start[root]..self.end[root]).contains(&self.start[joint])
+    }
+
+    pub(crate) fn new(s: &Skeleton) -> Self {
+        let n = s.bones().len();
+        let mut size = vec![1; n];
+        for &i in s.parent_first.iter().rev() {
+            if let Some(p) = s.bones()[i].parent {
+                size[p] += size[i];
+            }
         }
+        let mut start = vec![0; n];
+        let mut next = vec![0; n];
+        let mut root = 0;
+        for &i in &s.parent_first {
+            let cursor = match s.bones()[i].parent {
+                Some(p) => &mut next[p],
+                None => &mut root,
+            };
+            start[i] = *cursor;
+            *cursor += size[i];
+            next[i] = start[i] + 1;
+            size[i] += start[i];
+        }
+        Self { start, end: size }
     }
-    let mut start = vec![0; n];
-    let mut next = vec![0; n];
-    let mut root = 0;
-    for &i in &s.parent_first {
-        let cursor = match s.bones()[i].parent {
-            Some(p) => &mut next[p],
-            None => &mut root,
-        };
-        start[i] = *cursor;
-        *cursor += size[i];
-        next[i] = start[i] + 1;
-        size[i] += start[i];
-    }
-    (start, size)
+}
+
+// Use the same overflow-resistant metric for matching and chain comparisons.
+pub(crate) fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1]).hypot(a[2] - b[2])
 }

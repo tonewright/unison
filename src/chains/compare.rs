@@ -115,7 +115,7 @@ fn finite(x: f64) -> Result<f64, Review> {
 }
 
 fn distance(a: Point, b: Point) -> Result<f64, Review> {
-    finite((a[0] - b[0]).hypot(a[1] - b[1]).hypot(a[2] - b[2]))
+    finite(crate::skeleton::distance(a, b))
 }
 
 fn middle(rig: &Skeleton, group: &Chain) -> Result<Point, Review> {

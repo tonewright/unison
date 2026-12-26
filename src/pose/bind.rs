@@ -155,7 +155,7 @@ pub fn follow(
     }
     let mut out = drivers.to_vec();
     let mut picked = vec![None; n];
-    let (enter, exit) = intervals(target);
+    let tree = std::cell::OnceCell::new();
     for group in source.groups().iter().filter(|g| g.status == Status::Free) {
         let Some(p) = pending[group.root].take() else {
             continue;
@@ -214,7 +214,10 @@ pub fn follow(
                 let p = rig.bones()[i].parent.ok_or(bad)?;
                 picked[p].ok_or(bad)?.1
             };
-            if !(enter[reference]..exit[reference]).contains(&enter[t]) {
+            if !tree
+                .get_or_init(|| Subtrees::new(target))
+                .contains(reference, t)
+            {
                 return Err(bad);
             }
             let axis = axis(t).and_then(unit).ok_or(Error::Binding(i))?;

@@ -74,7 +74,16 @@ impl fmt::Display for Error {
         }
     }
 }
-impl std::error::Error for Error {}
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Matching(e) => Some(e),
+            Self::Chains(e) => Some(e),
+            Self::Skeleton(e) => Some(e),
+            _ => None,
+        }
+    }
+}
 
 /// Evidence for the winning target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,17 +146,6 @@ pub struct Resolution {
     pub reach: Vec<Reach>,
 }
 
-fn anchor_match(row: &Outcome) -> Option<usize> {
-    match row {
-        Outcome::Matched {
-            reason: Reason::NearestOnLimb | Reason::NearbyTwist,
-            ..
-        } => None,
-        Outcome::Matched { target, .. } => Some(*target),
-        _ => None,
-    }
-}
-
 // Mask only the chain stage. A cut through an attachment invalidates shared
 // mass below it until another body anchor intervenes.
 fn masked<'a>(
@@ -183,9 +181,7 @@ struct Positions {
 }
 
 fn side(rig: &Skeleton, i: usize) -> &'static str {
-    rig.bones()[i]
-        .label()
-        .map_or("", |name| names::sided(&names::word(name)).1)
+    rig.bones()[i].label().map_or("", names::side)
 }
 
 impl Positions {
@@ -205,12 +201,12 @@ impl Positions {
         if self.axes[0].is_empty() {
             return Ok(None);
         }
-        let [x, y, z] = source.bones()[i]
+        let head = source.bones()[i]
             .rest
             .ok_or(Issue::Gap(Gap::MissingHead))?
             .head;
         let mut candidates = &self.axes[0][..];
-        for (axis, q) in self.axes.iter().zip([x, y, z]) {
+        for (axis, q) in self.axes.iter().zip(head) {
             let start = axis.partition_point(|&(v, _)| q - v > radius);
             let end = axis.partition_point(|&(v, _)| v - q <= radius);
             if end - start < candidates.len() {
@@ -227,8 +223,7 @@ impl Positions {
             if !compatible(sides[j]) {
                 continue;
             }
-            let [a, b, c] = rig.bones()[j].rest.unwrap().head;
-            let d = (x - a).hypot(y - b).hypot(z - c);
+            let d = crate::skeleton::distance(head, rig.bones()[j].rest.unwrap().head);
             if d > min {
                 continue;
             }
@@ -362,7 +357,7 @@ impl<'a> Intake<'a> {
         let mut mine = vec![false; rows.len()];
         let mut theirs = vec![false; self.evidence.len()];
         for (i, d) in direct.iter().enumerate() {
-            if let Some(t) = anchor_match(d) {
+            if let Some(t) = d.structural_target() {
                 mine[i] = !matches!(rows[i].role, Role::Body(_));
                 theirs[t] = !matches!(self.evidence[t].role, Role::Body(_));
             } else if matches!(d, Outcome::Excluded | Outcome::Ambiguous { .. }) {
@@ -423,9 +418,10 @@ impl<'a> Intake<'a> {
             }
             Outcome::Matched { target, reason } => {
                 let distance = if matches!(reason, Reason::NearbyTwist | Reason::NearestOnLimb) {
-                    let [x, y, z] = source.bones()[i].rest.unwrap().head;
-                    let [a, b, c] = self.target.rig.bones()[*target].rest.unwrap().head;
-                    Some((x - a).hypot(y - b).hypot(z - c))
+                    Some(crate::skeleton::distance(
+                        source.bones()[i].rest.unwrap().head,
+                        self.target.rig.bones()[*target].rest.unwrap().head,
+                    ))
                 } else {
                     None
                 };

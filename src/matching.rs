@@ -1,6 +1,6 @@
-use std::{collections::HashMap, fmt};
+use std::{borrow::Cow, collections::HashMap, fmt};
 
-use crate::{Bone, Skeleton, names};
+use crate::{Bone, Skeleton, names, skeleton::Subtrees};
 
 /// An explicit decision on one source index. Targets are never reserved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,6 +100,20 @@ pub enum Outcome {
 }
 
 impl Outcome {
+    /// Target suitable for a structural pose binding, if any. Automatic
+    /// twist matches describe weight destinations and leave the joint free
+    /// for a twist driver. An explicit pair always counts as structural.
+    pub fn structural_target(&self) -> Option<usize> {
+        match self {
+            Self::Matched {
+                reason: Reason::Limb | Reason::NearbyTwist | Reason::NearestOnLimb,
+                ..
+            } => None,
+            Self::Matched { target, .. } => Some(*target),
+            _ => None,
+        }
+    }
+
     fn unresolved(gap: Gap) -> Self {
         Self::Unresolved {
             gap,
@@ -107,11 +121,15 @@ impl Outcome {
         }
     }
 
-    fn from_candidates(candidates: Vec<usize>, reason: Reason) -> Self {
-        match candidates.as_slice() {
+    fn from_candidates<'a>(candidates: impl Into<Cow<'a, [usize]>>, reason: Reason) -> Self {
+        let candidates = candidates.into();
+        match candidates.as_ref() {
             [] => Self::unresolved(Gap::NoCandidate),
             &[target] => Self::Matched { target, reason },
-            _ => Self::Ambiguous { candidates, reason },
+            _ => Self::Ambiguous {
+                candidates: candidates.into_owned(),
+                reason,
+            },
         }
     }
 }
@@ -146,7 +164,7 @@ impl std::error::Error for MatchError {}
 /// the target rows and never depends on hash table iteration.
 pub struct Matcher<'a> {
     target: &'a Skeleton,
-    hierarchy: Option<(Vec<usize>, Vec<usize>)>,
+    hierarchy: Option<Subtrees>,
     words: HashMap<String, Vec<usize>>,
     twists: HashMap<String, Vec<usize>>,
 }
@@ -179,7 +197,7 @@ impl<'a> Matcher<'a> {
     /// ancestor. No evidence or no compatible branch leaves the tie intact.
     /// Ambiguity and exclusions block inheritance. Enable only on intact rigs.
     pub fn with_hierarchy(mut self) -> Self {
-        self.hierarchy = Some(crate::skeleton::intervals(self.target));
+        self.hierarchy = Some(Subtrees::new(self.target));
         self
     }
 
@@ -225,7 +243,11 @@ impl<'a> Matcher<'a> {
             return Err(MatchError::InvalidRadius);
         }
 
-        let mut manual = vec![None; source.bones().len()];
+        let mut manual = if choices.is_empty() {
+            Vec::new()
+        } else {
+            vec![None; source.bones().len()]
+        };
         for &choice in choices {
             let i = match choice {
                 Choice::Pair { source, target } => {
@@ -245,8 +267,8 @@ impl<'a> Matcher<'a> {
         let mut rows: Vec<_> = source
             .bones()
             .iter()
-            .zip(manual)
-            .map(|(bone, choice)| match choice {
+            .enumerate()
+            .map(|(i, bone)| match manual.get(i).copied().flatten() {
                 Some(Choice::Pair { target, .. }) => Outcome::Matched {
                     target,
                     reason: Reason::Override,
@@ -255,7 +277,7 @@ impl<'a> Matcher<'a> {
                 None => self.automatic(bone, twists),
             })
             .collect();
-        if let Some((enter, exit)) = &self.hierarchy {
+        if let Some(tree) = &self.hierarchy {
             let mut anchor = vec![None; rows.len()];
             for &i in &source.parent_first {
                 let parent = source.bones()[i].parent.and_then(|p| anchor[p]);
@@ -268,20 +290,15 @@ impl<'a> Matcher<'a> {
                     let inside: Vec<_> = candidates
                         .iter()
                         .copied()
-                        .filter(|&j| enter[p] < enter[j] && enter[j] < exit[p])
+                        .filter(|&j| p != j && tree.contains(p, j))
                         .collect();
                     if !inside.is_empty() && inside.len() < candidates.len() {
                         rows[i] = Outcome::from_candidates(inside, Reason::Hierarchy);
                     }
                 }
-                anchor[i] = match rows[i] {
-                    Outcome::Matched {
-                        reason: Reason::Limb | Reason::NearestOnLimb | Reason::NearbyTwist,
-                        ..
-                    }
-                    | Outcome::Unresolved { .. } => parent,
-                    Outcome::Matched { target, .. } => Some(target),
-                    _ => None,
+                anchor[i] = match &rows[i] {
+                    Outcome::Ambiguous { .. } | Outcome::Excluded => None,
+                    row => row.structural_target().or(parent),
                 };
             }
         }
@@ -311,9 +328,7 @@ impl<'a> Matcher<'a> {
         if let Some(limb) = names::limb(&word) {
             return match twists {
                 Twists::Defer => Outcome::unresolved(Gap::Twist),
-                Twists::Limb => {
-                    Outcome::from_candidates(self.indices(&limb).to_vec(), Reason::Limb)
-                }
+                Twists::Limb => Outcome::from_candidates(self.indices(&limb), Reason::Limb),
                 Twists::Nearest { same_name_within } => self
                     .nearest(bone, &word, &limb, same_name_within)
                     .unwrap_or_else(Outcome::unresolved),
@@ -324,7 +339,7 @@ impl<'a> Matcher<'a> {
         if candidates.is_empty()
             && let Some(base) = names::segment_base(&word)
         {
-            return Outcome::from_candidates(self.indices(base).to_vec(), Reason::Segment);
+            return Outcome::from_candidates(self.indices(base), Reason::Segment);
         }
         let exact: Vec<_> = candidates
             .iter()
@@ -332,7 +347,7 @@ impl<'a> Matcher<'a> {
             .filter(|&i| self.target.bones()[i].label() == Some(name))
             .collect();
         if exact.is_empty() {
-            Outcome::from_candidates(candidates.to_vec(), Reason::Alias)
+            Outcome::from_candidates(candidates, Reason::Alias)
         } else {
             Outcome::from_candidates(exact, Reason::Exact)
         }
@@ -344,9 +359,9 @@ impl<'a> Matcher<'a> {
 
     fn nearest(&self, bone: &Bone, word: &str, limb: &str, radius: f64) -> Result<Outcome, Gap> {
         let distance = |i: usize| {
-            let [x, y, z] = bone.rest.ok_or(Gap::MissingHead)?.head;
-            let [a, b, c] = self.target.bones()[i].rest.ok_or(Gap::MissingHead)?.head;
-            let d = (x - a).hypot(y - b).hypot(z - c);
+            let source = bone.rest.ok_or(Gap::MissingHead)?.head;
+            let target = self.target.bones()[i].rest.ok_or(Gap::MissingHead)?.head;
+            let d = crate::skeleton::distance(source, target);
             d.is_finite().then_some(d).ok_or(Gap::DistanceOverflow)
         };
         let mut preferred = Vec::new();

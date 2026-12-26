@@ -97,7 +97,7 @@ fn narrow(c: char) -> char {
 
 // Import only known anatomical spellings. Unknown helpers retain their
 // namespace, numeric suffixes and original case for literal comparison.
-fn imported(name: &str) -> Option<String> {
+fn imported(name: &str) -> Option<(&'static str, &'static str)> {
     let (scope, leaf) = name.rsplit_once(':').unwrap_or(("", name));
     let mixamo = scope.rsplit(':').next()?.eq_ignore_ascii_case("mixamorig");
     let leaf = leaf.strip_prefix("DEF-").unwrap_or(leaf);
@@ -109,7 +109,7 @@ fn imported(name: &str) -> Option<String> {
         } else if let Some(stem) = lower.strip_prefix("right") {
             (stem, ".R")
         } else {
-            return Some(
+            return Some((
                 match lower.as_str() {
                     "hips" | "pelvis" => "hips",
                     "spine" if mixamo => "spine 1",
@@ -119,9 +119,9 @@ fn imported(name: &str) -> Option<String> {
                     "head" => "head",
                     "chest" => "chest",
                     _ => return None,
-                }
-                .into(),
-            );
+                },
+                "",
+            ));
         }
     } else {
         (lower.as_str(), suffix)
@@ -139,7 +139,18 @@ fn imported(name: &str) -> Option<String> {
         "toebase" | "toe" => "toe",
         _ => return None,
     };
-    Some(format!("{word}{side}"))
+    Some((word, side))
+}
+
+/// Read side evidence without allocating a canonical label on each
+/// positional query. Explicit prefixes and suffixes already give the side.
+pub(crate) fn side(name: &str) -> &'static str {
+    let (_, side) = sided(name);
+    if side.is_empty() {
+        imported(name).map_or("", |(_, side)| side)
+    } else {
+        side
+    }
 }
 
 /// Read either side of a correspondence. Protect "thumb 1.L" from the
@@ -150,8 +161,8 @@ pub(crate) fn word(name: &str) -> String {
     if rows.iter().any(|r| r.word == base) {
         return format!("{base}{side}");
     }
-    if let Some(word) = imported(name) {
-        return word;
+    if let Some((word, side)) = imported(name) {
+        return format!("{word}{side}");
     }
     let spelled: String = base
         .chars()

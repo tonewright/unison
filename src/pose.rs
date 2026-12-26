@@ -5,7 +5,7 @@
 //! Adapted from Overtone 12ae671bf, overtone-drive/src/drive.rs and
 //! overtone-borrow/src/lib.rs. Compile once per correspondence revision.
 
-use crate::{Skeleton, skeleton::intervals};
+use crate::{Skeleton, skeleton::Subtrees};
 pub use contour_math::Affine;
 use contour_math::{
     NO_TURN, Quat, Vec3, add, between, column, conjugate, cross, dot, from_matrix, mat_vec, mul,
@@ -14,11 +14,11 @@ use contour_math::{
 use std::fmt;
 mod bind;
 mod contact;
-pub use contact::{ContactPlan, ContactReport};
 mod lean;
 mod reach;
 mod rest;
 pub use bind::{bindings, follow, limbs};
+pub use contact::{ContactPlan, ContactReport};
 pub use lean::Span;
 use reach::Goal;
 pub use reach::{Limb, ReachSpace, ReachStatus};
@@ -310,13 +310,13 @@ impl Plan {
                     axis,
                 } if parent[i].is_some() => Driver::Chain(check(t)?, check(reference)?, dir(axis)?),
                 Binding::Helper { below, .. } | Binding::Twist { below } => {
-                    let (enter, exit) = intervals.get_or_init(|| self::intervals(source));
+                    let tree = intervals.get_or_init(|| Subtrees::new(source));
                     let a = above[i].ok_or(invalid)?;
                     let t = links
                         .get(below)
                         .ok_or(Error::Source(below))?
                         .ok_or(invalid)?;
-                    if above[below] != Some(a) || !(enter[i]..exit[i]).contains(&enter[below]) {
+                    if above[below] != Some(a) || !tree.contains(i, below) {
                         return Err(invalid);
                     }
                     if let Binding::Helper { share, .. } = bindings[i] {
