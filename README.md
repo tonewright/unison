@@ -88,6 +88,10 @@ cargo test --locked --offline
 cargo run --locked --offline --example consumers
 cargo clippy --locked --offline --all-targets -- -D warnings
 cargo fmt --check
+cargo bench --locked --offline --bench preview
 ```
+
+The benchmark times a synthetic 256-joint direct match with and without
+rig construction. It makes no timing assertions.
 
 Licensed under GPL-3.0-or-later. See `LICENSE` for the full text.

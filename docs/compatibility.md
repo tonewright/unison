@@ -127,6 +127,27 @@ It compared target indices on synthetic inputs. It did not run either host.
 the 16 midpoint cases. Unison reports both candidates at those midpoints.
 The reference picks the first minimum. The comparison radius is a test input.
 
+## Direct preview measurement
+
+The [preview benchmark](../benches/preview.rs) has 184 literal joint hits,
+70 local hair labels, one twist and one tool alias. The target index skips
+local chain labels. A unique canonical hit whose original label matches
+literally bypasses alias parsing and candidate allocation for ordinary joints.
+Duplicate targets and twists still go through their full decision rules.
+
+On one Windows machine, Rust 1.95 with optimization, the same benchmark was
+compiled against `390a904` and the optimized matcher. Three runs per version
+in alternating order gave these ranges of batch medians in microseconds per call.
+
+| Work | Before | After |
+| --- | ---: | ---: |
+| Build both synthetic rigs, index and match | 213–260 | 129–134 |
+| Reuse both rigs and the index | 68–159 | 11.6–12.1 |
+
+Each run used seven batches, 500 calls per batch with construction and
+2,000 calls per batch with reuse. Results are workload-specific. This
+does not measure weighted comparison, a host workflow or build time.
+
 ## Provenance
 
 `src/names.rs` adapts the tool alias rows, side parsing and digit handling from

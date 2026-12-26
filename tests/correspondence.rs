@@ -330,3 +330,54 @@ fn same_twist_radius_uses_normalized_side_even_outside_the_alias_table() {
         [matched(1, Reason::NearbyTwist)]
     );
 }
+
+#[test]
+fn literal_fast_path_preserves_local_labels_twist_policy_and_alias_reasons() {
+    let src = rig(&[
+        "hair 1.1",
+        "腕捩1.L",
+        "forearm twist 1.L",
+        "upper arm.L",
+        "thigh.L",
+        "thigh.R",
+    ]);
+    let dst = rig(&[
+        "hair 1.1",
+        "腕捩1.L",
+        "forearm twist 1.L",
+        "左腕",
+        "thigh.L",
+        "thigh.R",
+    ]);
+    let lookup = Matcher::new(&dst);
+    let mut expected = [
+        gap(Gap::Chain),
+        gap(Gap::Twist),
+        gap(Gap::Twist),
+        matched(3, Reason::Alias),
+        matched(4, Reason::Exact),
+        matched(5, Reason::Exact),
+    ];
+    assert_eq!(
+        lookup.correspond(&src, &[], Twists::Defer).unwrap(),
+        expected
+    );
+    expected[0] = matched(0, Reason::Override);
+    expected[4] = Outcome::Excluded;
+    assert_eq!(
+        lookup
+            .correspond(
+                &src,
+                &[
+                    Pair {
+                        source: 0,
+                        target: 0
+                    },
+                    Exclude(4)
+                ],
+                Twists::Defer
+            )
+            .unwrap(),
+        expected
+    );
+}

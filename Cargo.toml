@@ -9,3 +9,7 @@ description = "In-memory rest skeleton analysis and bone correspondence"
 [lints.rust]
 unsafe_code = "forbid"
 missing_docs = "deny"
+
+[[bench]]
+name = "preview"
+harness = false

@@ -155,6 +155,9 @@ impl<'a> Matcher<'a> {
         let mut twists = HashMap::<_, Vec<_>>::new();
         for (i, bone) in target.bones().iter().enumerate() {
             let Some(name) = bone.label() else { continue };
+            if names::chain(name) {
+                continue;
+            }
             let word = names::word(name);
             if let Some(limb) = names::limb(&word) {
                 twists.entry(limb).or_default().push(i);
@@ -238,10 +241,22 @@ impl<'a> Matcher<'a> {
         let Some(name) = bone.label() else {
             return Outcome::unresolved(Gap::Unnamed);
         };
-        let word = names::word(name);
-        if names::chain(&word) {
+        if names::chain(name) {
             return Outcome::unresolved(Gap::Chain);
         }
+        // Ordinary literal hits need neither alias normalization nor a
+        // candidate allocation. A tool alias for a twist is indexed under
+        // its canonical twist name, so it cannot pass the literal check.
+        if !name.contains(" twist ")
+            && let [target] = self.indices(name)
+            && self.target.bones()[*target].label() == Some(name)
+        {
+            return Outcome::Matched {
+                target: *target,
+                reason: Reason::Exact,
+            };
+        }
+        let word = names::word(name);
         if let Some(limb) = names::limb(&word) {
             return match twists {
                 Twists::Defer => Outcome::unresolved(Gap::Twist),
