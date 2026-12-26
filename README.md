@@ -10,7 +10,7 @@ Your application reads the rig, converts coordinates and applies the results.
 
 ## Install
 
-Unison 0.1.0 requires Rust 1.95 or later and read access to this private repository.
+Unison 0.1.0 requires Rust 1.95 or later. Cargo fetches it from Git.
 Add the commit behind [v0.1.0](https://github.com/tonewright/unison/tree/v0.1.0) to `Cargo.toml`.
 
 ```toml
@@ -56,6 +56,7 @@ candidates before passing a `Choice::Pair` or `Choice::Exclude` on the next call
 - Follow the [matching and intake workflow](docs/WORKFLOWS.md) or inspect the [matching rules](docs/compatibility.md).
 - For [pose retargeting](docs/pose.md), the **target** supplies motion and the **source** receives it.
 - Run the [verification suite](CONTRIBUTING.md#verification) or the [synthetic Blender tests](docs/blender-test.md).
+- Compare your results with the [downstream fixtures](docs/downstream.md) for the tagged release.
 
 ## Project
 

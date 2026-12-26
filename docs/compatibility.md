@@ -5,40 +5,21 @@ memory. The library preserves original source indices throughout matching,
 intake and posing. Hosts own transport, storage, scene evaluation and edits.
 The [release checks](release.md) exercise this boundary on synthetic rigs.
 
-## Reference at Overtone f1d095b11
-
-| Reference | What crosses the boundary |
-| --- | --- |
-| borrow/skeleton, Onto | Joint names, parents and absolute rest frames. Optional symmetric analysis heads. Leave meshes, face indices and neck rings out. |
-| borrow/humanoid, matching, stated | Preserve sided tool aliases and the distinction between ordinary names and locally numbered twists or chains. Resolve author statements into index choices before the call. |
-| borrow/paired | Borrow changes parents, chooses a holder per target and computes swings. Intake additionally reads unnamed strands on a copy, lays cloth and resolves fallbacks in hers. Keep a reusable correspondence separate from both policies. |
-| take-in/donor, whose, strands | Preserve source rows even where intake folds aliases. Hosts choose the source, handle group provenance, palette ambiguity and manual picks, and decide what to do with long strands. |
-| rig, rebone, formats | Rig reconstruction, reference tables, slot recovery and one-to-one assignment solve different problems. A correspondence can have several sources for one target. |
-
-Check validation errors, stable order, both sides of aliases, duplicate targets, manual
-choices, twist evidence, chains and ties. Compare against source rules before any
-migration. Synthetic tests alone cannot establish full parity with either workflow.
-
 ## Consumer contract
 
-Maestro's native session can build a `Skeleton` per rig revision from its existing
-typed buffers. Keep row order, resolve parents to row indices and convert each
-absolute affine frame into a head and optional basis. The layout follows
-Contour's f64 vector and row matrix conventions. Arrays suffice here because
-the spatial tests use distances, offsets and angles. Leave matrix conversion,
-inversion and skinning with the caller and Contour. Validation checks finiteness,
-parent bounds and cycles. It accepts singular bases, multiple roots and empty rigs.
+Build one `Skeleton` per rig revision. Use the original row order and
+convert absolute rest frames to [shared coordinates](BOUNDARIES.md#coordinates).
+Missing names and rest data are valid. Supply positions only when measured.
 
-Borrow the target with `Matcher::new(&target)` once per batch. Call
-`correspond(&source, &choices, twists)` for a preview and again after a choice.
-Keep the resulting rows and choices associated with the same two rig revisions.
-Discard stale indices on a rig edit. The editor can display candidate indices,
-reasons and gaps before applying any edits. This requires no new Python operation,
-per-mesh executable or transport.
+Reuse `Matcher::new(&target)` for a batch. Call
+`correspond(&source, &choices, twists)` after each change to the choices.
+Rebuild the matcher when the target changes. A row index identifies a bone
+only within the rig revision that supplied it.
 
-Borrow can call the same Rust API independently. Group the matched source rows
-by target before selecting motion drivers. The example deliberately leaves
-ambiguous, deferred and excluded rows out of those groups.
+An editor can display candidates, reasons and gaps before applying edits.
+A converter can group source rows by target before selecting motion
+drivers. The [example](../examples/consumers.rs) leaves ambiguous, deferred
+and excluded rows out of those groups.
 
 ## Direct matcher limits
 
@@ -46,10 +27,10 @@ ambiguous, deferred and excluded rows out of those groups.
 | --- | --- |
 | Ordinary labels | Compare nonblank original names exactly, then canonical aliases on both rigs. Preserve duplicate targets at the best rule in index order. The host must remove local group or palette identifiers before matching. |
 | Body aliases | Match sided tool names and full-width digits. Keep canonical finger numbering distinct from the tool's zero-based thumb. No side inference from position. |
-| Numbered segments | Only a missing numbered neck or spine can fall back to the unnumbered name. Overtone's general suffix removal would also match arbitrary numbered labels. |
-| Statements | Use validated indices. A host can resolve name-based edits and last-write precedence beforehand. Pairing never reserves a target or removes another match. |
+| Numbered segments | Only a missing numbered neck or spine can fall back to the unnumbered name. Other numbered labels keep their suffix. |
+| Explicit choices | Resolve name-based edits to row indices before matching. Each source accepts one choice. Pairing never reserves a target or removes another match. |
 | Twists | Defer by default. Limb uses the same side by name. Nearest requires aligned absolute heads. All canonical namesakes inside the caller's inclusive radius tie for priority. Otherwise compare the limb and its twists and retain every exact distance tie. Missing required positions or overflow leave a gap. |
-| Chains | Face, hair, skirt and cloth labels have local numbering. Explicit choices can map them. `unnamed_chains()` reports only blank terminal paths, stopping at a fork or named joint. Overtone's unnamed category also covers unknown labels. |
+| Chains | Face, hair, skirt and cloth labels have local numbering. Explicit choices can map them. `unnamed_chains()` reports only blank terminal paths, stopping at a fork or named joint. A nonblank unknown label still counts as a name. |
 | Hierarchy | A matched ancestor is a hint by default. With `with_hierarchy()`, a literal or alias tie can narrow to strict descendants of the nearest structural match. Exclusion or ambiguity cuts the search. No compatible branch leaves the original tie intact. |
 
 Unison also recognizes common humanoid import spellings on either rig.
@@ -61,11 +42,9 @@ number suffixes such as `.001` retain their literal labels. These rules
 cover the synthetic fixtures in `tests/correspondence.rs`. They do not
 establish compatibility with every exporter or authoring convention.
 
-The host retains character selection and the same-skeleton decision. The
-separate intake API provides centering, proximity, inheritance and
-attachment. The [pose guide](pose.md) covers retargeting transforms.
-The host supplies all thresholds. See Overtone's TAKEN-IN, TOOL-SKELETONS,
-STATED-GROUPS, HAND-RENAMES, ONE-SKELETON, LAID-CLOTH and OWN-STRANDS decisions.
+For centering, proximity matches, inherited decisions and attachment,
+see the [intake guide](intake.md). For retargeting transforms, see
+the [pose guide](pose.md). The caller supplies matching thresholds.
 
 ## Weighted recognition
 
@@ -118,9 +97,8 @@ Use the longest complete target paths. When several tie, find the nearest
 joint on **each** path, then take their union. An exact sample on one path
 cannot disqualify another equally long path. A single winner resolves the
 row. Several winners on a common segment give `Comparison::Fraction`.
-Disagreement across paths gives `Comparison::Path`. The latter is a new
-enum variant for consumers with exhaustive matches. Both report sorted
-target joint indices. The old `Review::Branch` remains reserved.
+Disagreement across paths gives `Comparison::Path`. Both report sorted
+target joint indices. `Review::Branch` remains reserved.
 These are per-joint alternatives. A caller selecting a coherent motion
 driver must still resolve the path as a whole. Length ties use equality
 of computed f64 values. Nearly equal measured lengths can still differ.
@@ -135,8 +113,8 @@ can still require many output indices.
 
 Use `Chains::suggest_with_paths` or `Intake::resolve_with_paths` to choose
 a target root and longest tip per eligible source group. A stale selection
-returns `ChainError::Path`, a new variant for exhaustive matches.
-See the [intake guide](blender-intake.md) for final decisions and checks.
+returns `ChainError::Path`.
+See the [intake guide](intake.md) for final decisions and checks.
 `pose::follow` derives and validates bend references from accepted swings.
 
 ## Reference checks
@@ -254,4 +232,4 @@ stable indices, host-supplied votes and explicit reviews for ties.
 GPL-3.0-or-later. The host vocabulary check is replaced with local canonical
 spelling protection. Chain and twist handling follows the conventions in
 `overtone-bone-names/src/lib.rs`. The [license text](../LICENSE) comes from
-the same revision. The crate is private and Cargo publication is disabled.
+the same revision. See the [modification notice](PROVENANCE.md#modification-notice).

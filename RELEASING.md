@@ -1,6 +1,6 @@
 # Releasing Unison
 
-Unison uses annotated Git tags in a private repository. Cargo registry
+Unison distributes releases through annotated Git tags. Cargo registry
 publication is disabled. A release identifies a tested commit on `main`.
 
 ## Prepare the candidate
@@ -26,12 +26,13 @@ publication is disabled. A release identifies a tested commit on `main`.
   tag on that commit and push that tag explicitly.
 - Compare the remote tag's peeled commit with the tested SHA. Check the
   tag's workflow run. Resolve the tag by name in a new Cargo consumer
-  with an empty Cargo home and no existing lockfile.
+  with an empty Cargo home and no existing lockfile. For a public release,
+  also verify the remote fetch without Git credentials.
 - Check the resolved commit, build the consumer offline with its new
   lockfile and confirm there is one `contour-math`. Test the full commit
   as a Git `rev` before recommending it to consumers.
 - Update the README install example and the relevant
-  [downstream fixture](checks/maestro-030/Cargo.toml) once the revision
+  [downstream fixture](checks/downstream/Cargo.toml) once the revision
   is fetchable. A commit cannot contain its own final hash. Keep host
   manifest updates in their own repositories.
 

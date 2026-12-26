@@ -17,7 +17,7 @@ Many source joints may correspond to one target. Equal candidates remain
 visible in target index order so a change in input order cannot decide a
 tie. Hierarchy narrowing is optional because some imports omit parents.
 Use explicit choices for author decisions. See [matching rules](docs/compatibility.md#direct-matcher-limits)
-and [preset fixtures](docs/maestro-030.md#reading-the-fixtures).
+and [matching fixtures](docs/downstream.md#reading-the-fixtures).
 
 ## Separate recognition from edits
 

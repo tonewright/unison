@@ -3,9 +3,8 @@
 
 use unison::{Bone, Choice, MatchError, Matcher, Outcome, Reason, Skeleton, Twists};
 
-// The native session can retain the target and reuse this lookup for a batch.
-// Keep all rows for the editor, including choices that still need review.
-fn maestro_preview(
+// An editor can reuse the lookup and retain every row for review.
+fn editor_preview(
     lookup: &Matcher<'_>,
     source: &Skeleton,
     choices: &[Choice],
@@ -15,7 +14,7 @@ fn maestro_preview(
 
 // A conversion planner can group source indices by destination, keeping
 // collisions visible before deciding which single joint should drive a pose.
-fn borrow_groups(source: &Skeleton, target: &Skeleton) -> Result<Vec<Vec<usize>>, MatchError> {
+fn group_by_target(source: &Skeleton, target: &Skeleton) -> Result<Vec<Vec<usize>>, MatchError> {
     let rows = Matcher::new(target).correspond(source, &[], Twists::Defer)?;
     let mut groups = vec![Vec::new(); target.bones().len()];
     for (source_index, row) in rows.iter().enumerate() {
@@ -32,7 +31,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let target = rig(&["neck", "upper arm.L", "thigh.L", "neck"])?;
 
     let lookup = Matcher::new(&target);
-    let preview = maestro_preview(&lookup, &source, &[])?;
+    let preview = editor_preview(&lookup, &source, &[])?;
     assert_eq!(
         preview[2],
         Outcome::Ambiguous {
@@ -47,7 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             reason: Reason::Limb
         }
     );
-    let revised = maestro_preview(
+    let revised = editor_preview(
         &lookup,
         &source,
         &[Choice::Pair {
@@ -63,7 +62,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     );
 
-    let groups = borrow_groups(&source, &target)?;
+    let groups = group_by_target(&source, &target)?;
     assert_eq!(groups, [vec![], vec![], vec![0, 1], vec![]]);
     Ok(())
 }

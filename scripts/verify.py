@@ -1,4 +1,4 @@
-"""Check the working tree or rehearse a private source release from local HEAD."""
+"""Check the working tree or rehearse a source release from local HEAD."""
 
 import argparse
 import json

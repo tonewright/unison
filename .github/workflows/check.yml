@@ -43,9 +43,9 @@ jobs:
         run: python scripts/verify.py
       - name: Fetch the pinned consumer dependencies
         if: runner.os == 'Linux'
-        working-directory: checks/maestro-030
-        # Resolve only the private Unison URL from the full checkout.
-        # Cargo still verifies the Git revision recorded in the lockfile.
+        working-directory: checks/downstream
+        # Resolve the pinned Unison revision from the full checkout.
+        # Contour still comes from its remote Git URL.
         env:
           CARGO_NET_GIT_FETCH_WITH_CLI: "true"
           GIT_CONFIG_COUNT: "1"
@@ -54,7 +54,7 @@ jobs:
         run: cargo fetch --locked
       - name: Check the released API and shared Contour types
         if: runner.os == 'Linux'
-        working-directory: checks/maestro-030
+        working-directory: checks/downstream
         run: |
           cargo tree --locked --offline -i contour-math
           cargo fmt --check

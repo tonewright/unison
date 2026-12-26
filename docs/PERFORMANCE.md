@@ -8,7 +8,7 @@ use `cargo bench --locked --offline --bench animation` with its target name.
 | --- | --- | --- |
 | [preview](../benches/preview.rs) | Match labels and aliases | [Construction versus a reused index](compatibility.md#direct-preview-measurement) |
 | [branches](../benches/branches.rs) | Compare forked strands | [Branch depth and ties](compatibility.md#branch-measurement) |
-| [intake](../benches/intake.rs) | Resolve imported joints | [Lookup distribution and repeated calls](blender-intake.md#positional-lookup-measurement) |
+| [intake](../benches/intake.rs) | Resolve imported joints | [Lookup distribution and repeated calls](intake.md#positional-lookup-measurement) |
 | [pose](../benches/pose.rs) | Evaluate a plan with limb corrections | [Setup and warm frames](pose.md#cost) |
 | [animation](../benches/animation.rs) | Run long clips with and without contacts | [Median and tail latency](pose.md#animation-benchmark) |
 

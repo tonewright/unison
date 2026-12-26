@@ -1,14 +1,23 @@
 # Source history
 
-Unison is distributed under [GPL-3.0-or-later](../LICENSE). The following
-guides identify the upstream revisions, files, attribution and changes
-made during extraction.
+Unison is distributed under [GPL-3.0-or-later](../LICENSE).
+
+## Modification notice
+
+On 2026-12-26 the Unison project adapted Overtone's joint naming,
+matching, chain analysis, hierarchy repair and pose evaluation code.
+The original code is copyright 2026 stringwright, GPL-3.0-or-later.
+The adaptations preserve input indices, report ambiguous matches,
+accept caller-supplied weight summaries and reuse compiled pose plans.
+The source files retain their copyright and license notices.
+
+## Sources and comparisons
 
 | Area | Source and comparison |
 | --- | --- |
 | Bone aliases, twists and joint matching | [Overtone naming rules](compatibility.md#provenance) |
 | Weighted chains and branch selection | [Synthetic reference comparisons](compatibility.md#reference-checks) |
-| Intake, hierarchy repair and reach | [Source modules](compatibility.md#provenance) and [host integration](blender-intake.md) |
+| Intake, hierarchy repair and reach | [Source modules](compatibility.md#provenance) and [intake checks](intake.md#synthetic-checks) |
 | Rest alignment, pose evaluation and drivers | [Overtone pose comparison](pose.md#comparison-and-differences) |
 | Shared numeric types | [Contour dependency](DEPENDENCIES.md) |
 

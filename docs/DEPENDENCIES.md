@@ -13,9 +13,8 @@ contour-math = { git = "https://github.com/tonewright/contour", rev = "bd59b3a6f
 ```
 
 Use the same URL and revision for other Contour crates. The
-[Maestro compatibility check](maestro-030.md) is a separate Cargo workspace.
-It adds `contour-skin` for its tests. The library has no Blender, Python,
-Maestro or Borrow dependency.
+[downstream compatibility check](downstream.md) is a separate Cargo workspace.
+It adds `contour-skin` for its tests. The Rust library itself depends only on math.
 
 ## Verify a dependency update
 

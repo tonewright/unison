@@ -3,7 +3,8 @@ name: Bug report
 about: Reproduce an unexpected result with synthetic data
 ---
 
-<!-- For sensitive reports use SECURITY.md. Remove private assets and machine paths. -->
+<!-- For security reports, follow https://github.com/tonewright/unison/blob/main/SECURITY.md
+Remove private assets and machine paths. -->
 
 ## Revision and environment
 

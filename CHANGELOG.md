@@ -5,6 +5,8 @@
 - Added Linux and Windows verification on GitHub Actions and a separate
   check against the released Git dependency.
 - Added installation, integration and contributor guides.
+- Renamed the pinned consumer workspace to `checks/downstream` and
+  documented intake decisions using the Rust API.
 
 ## [0.1.0](https://github.com/tonewright/unison/tree/v0.1.0) · 2026-12-26
 

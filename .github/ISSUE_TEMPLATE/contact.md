@@ -5,6 +5,7 @@ title: Request for a private maintainer contact
 ---
 
 <!-- This request and your username are visible to readers of this repository.
-Leave this template unchanged. Do not include names, incident details or attachments. -->
+If the request itself could identify you, contact a maintainer privately instead.
+Leave the template unchanged. Omit incident details, names, email addresses and attachments. -->
 
 Please provide a private way to contact a maintainer.

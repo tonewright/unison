@@ -33,19 +33,15 @@ before converting local transforms or composing alignment with motion.
 
 ## Ownership
 
-| Owner | Responsibility |
+| Operation | Owner |
 | --- | --- |
-| Unison | Analyze hierarchies, recognize bone roles, match joints and chains, and compute retargeting transforms. |
-| Contour | Supply math primitives, geometry, skinning, weight projection, seam matching, filling and smoothing. |
-| Cadenza | Fit garments and own morphs and corrections. |
-| Legato | Simulate secondary motion. |
-| Inlay | Own GLB storage and glTF skin accessors, including inverse bind matrices. |
-| Maestro | Read Blender scenes, present matches and apply edits through Blender. |
-| Overtone | Own game tables, character identity, palette decoding, formats, locks, writes and derive. |
-| Borrow | Coordinate conversion of a donor mod into a target mod, including its pieces, materials and authoring choices. |
+| Validate hierarchies, match joints and chains, compute retargeting transforms | Unison |
+| Read files, evaluate scenes, convert coordinates and apply edits | Application or format adapter |
+| Calculate weight summaries, select thresholds and supply attachment votes | Application |
+| Project, fill and smooth weights or deform vertices | Geometry and skinning library such as [Contour](https://github.com/tonewright/contour) |
+| Fit garments, apply corrections or simulate secondary motion | Fitting or simulation tools |
+| Store rig identities, overrides and presets, and resolve ambiguous results | Application |
 
-Maestro and Borrow can consume the same matching logic independently. Unison takes data in memory and has no dependency on either workflow. File decoding, game discovery and mod persistence belong to callers.
-
-The host chooses matching thresholds, region IDs, author overrides and
-how to handle unresolved joints. It retains rig identities, source data,
-preset storage and the final decision to apply an edit.
+Unison accepts the same in-memory data from an editor or a batch converter.
+The [consumer example](../examples/consumers.rs) shows how each can
+interpret the same correspondence.

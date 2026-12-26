@@ -25,7 +25,7 @@ Cargo offline after the fetch.
 
 | Change | Additional check |
 | --- | --- |
-| Names, overrides or ancestry | `cargo test --locked --offline --test correspondence` and the [preset fixtures](docs/maestro-030.md) |
+| Names, overrides or ancestry | `cargo test --locked --offline --test correspondence` and the [matching fixtures](docs/downstream.md) |
 | Chains or attachment evidence | `cargo test --locked --offline --test weighted --test branches --test intake` |
 | Poses or contacts | `cargo test --locked --offline --test pose` and the [Blender round trip](docs/blender-test.md) when available |
 | Hot loops or allocation | `python scripts/verify.py --bench` and [measurement guidance](docs/PERFORMANCE.md) |
@@ -34,7 +34,7 @@ Cargo offline after the fetch.
 [Check Unison](.github/workflows/check.yml) runs on branch pushes, version
 tags, pull requests to `main` and manual dispatch. Windows checks the working
 tree. Linux checks a source archive, builds an independent consumer and
-runs the [pinned integration tests](docs/maestro-030.md). A manual run also
+runs the [pinned integration tests](docs/downstream.md). A manual run also
 executes the five benchmarks on Linux. Blender runs locally.
 
 ## Submit a change

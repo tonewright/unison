@@ -2,7 +2,7 @@
 
 Use these checks before [tagging a release](../RELEASING.md). The root
 build fetches the pinned public Contour commit. It needs no host checkout.
-The [separate compatibility test](maestro-030.md) also uses private Unison.
+The [downstream check](downstream.md) builds against the tagged Unison release.
 
 ## Check the working tree
 

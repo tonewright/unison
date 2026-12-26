@@ -2,10 +2,18 @@
 
 This policy covers `main` and the latest tagged release.
 
-Contact a maintainer privately. If you have no direct contact, use the
-[contact request](https://github.com/tonewright/unison/issues/new?template=contact.md)
-without adding incident details. Everyone with repository access can see
-the request and your username. Wait for a private channel.
+## Report privately
+
+1. Open [Unison security](https://github.com/tonewright/unison/security).
+   If **Report a vulnerability** is available, follow
+   [GitHub's private reporting instructions](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately).
+2. Otherwise, contact a maintainer privately. If you have no direct contact
+   and can safely make a visible request, open the
+   [contact template](https://github.com/tonewright/unison/issues/new?template=contact.md)
+   unchanged. The request and your username are visible to everyone who
+   can read the repository. Wait for a private channel before sharing details.
+
+## What to include
 
 Include the commit, Rust version, target platform, affected API, observed
 impact and a minimal synthetic example. Remove credentials, machine paths,

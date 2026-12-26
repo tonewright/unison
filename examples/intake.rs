@@ -2,7 +2,7 @@
 //! aliases on the source. Run with cargo run --example intake.
 
 use unison::{
-    Bone, Reason, Rest, Skeleton,
+    Bone, Rest, Skeleton,
     chains::{Evidence, Kind, Limits, Role},
     intake::{Assessment, Decision, Intake, Method, ReachRules, Rules, Vote},
 };
@@ -16,23 +16,6 @@ fn joint(label: &str, parent: Option<usize>, x: f64, z: f64) -> Bone {
             basis: None,
         }),
     }
-}
-
-// The adapter can use these categories in its existing answer. Preserve
-// review rows separately before any edits or weight processing.
-fn category(row: &Decision, radius: f64) -> Option<&'static str> {
-    let Decision::Match {
-        method, distance, ..
-    } = row
-    else {
-        return None;
-    };
-    Some(match method {
-        Method::Swing | Method::Cloth | Method::SelectedPath(_) => "Chain",
-        Method::Ancestor(_) => "Nearest",
-        Method::Direct(Reason::NearestOnLimb) if distance.is_some_and(|d| d > radius) => "Nearest",
-        _ => "Word",
-    })
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -84,7 +67,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let result = attached.resolve(&rows)?;
     assert_eq!(result.rows[1], result.rows[2]);
-    assert_eq!(category(&result.rows[3], rules.radius), Some("Chain"));
+    assert_eq!(
+        result.rows[3],
+        Decision::Match {
+            target: 2,
+            method: Method::Swing,
+            distance: None,
+        }
+    );
     let reach = result.reach[0].assess(ReachRules {
         max_ratio: 1.5,
         min_displacement: 1e-4,
@@ -93,7 +83,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })?;
     assert_eq!(reach, Assessment::Long(Kind::Hair));
     for (i, row) in result.rows.iter().enumerate() {
-        println!("row {i}  {:?}  {row:?}", category(row, rules.radius));
+        println!("row {i}  {row:?}");
     }
     println!("strand 3  {reach:?}");
     Ok(())

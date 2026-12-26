@@ -23,7 +23,7 @@ the motion. Both use absolute model coordinates, metres, +Z up, +X left,
    `pose::align` on the bindings. Keep the original rig and the returned
    transforms together. Choose a fit from the table below.
 4. For strands, analyze the aligned rig with `Chains::analyze` and use
-   `Mode::Declared` to reproduce the Borrow route. Pass accepted proposals,
+   `Mode::Declared` for known hair and skirts. Pass accepted proposals,
    target longitudinal axes and the original drivers to `pose::follow`.
    The root measures bend against its target's parent. Every later link
    measures against its own source parent's mapped target. This retains
@@ -170,11 +170,8 @@ copyright 2026 stringwright, GPL-3.0-or-later. Under
 `runtime/overtone/src/core` the references are `overtone-borrow/src/rest.rs`,
 the skeletal transform pass in `onto.rs`, `borrow_onto` in `lib.rs`,
 the helper and strand rules in `chains.rs`, and the CPU pose evaluator
-in `overtone-drive/src/drive.rs`. The decisions are BORROW, BORROW-MOTION
-and CLOSED-DRIVERS. The motion-file and playback work in DANCE-MOTION is
-a design, outside this port. The game-specific pose programs, palette
-slots, face following, format and GPU code stay in Overtone. Legato owns
-secondary motion. Contour owns skinning and geometry.
+in `overtone-drive/src/drive.rs`. See the [modification notice](PROVENANCE.md#modification-notice)
+and [ownership table](BOUNDARIES.md#ownership) for scope.
 
 A temporary Rust harness ran Overtone's original drive and rest functions
 and its skeletal axial pass with minimal support types, synthetic rigs and

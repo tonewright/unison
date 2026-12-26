@@ -1,45 +1,34 @@
-# Matching evidence for Maestro 0.3.0
+# Test a downstream consumer
 
-For the Maestro 0.3.0 handoff from `52d62dd`, update Unison and both
-Contour dependencies together. Use the same Git URL and full revision
-for every Contour dependency. Updating just one consumer leaves two
-distinct `contour-math` packages even though both report version 0.1.0.
-
-| Library | Verified Git revision |
-| --- | --- |
-| [Unison](https://github.com/tonewright/unison) | `15ab2f6b1299340c6db09b887c4f83d0374ea4d1` |
-| [Contour](https://github.com/tonewright/contour) math and skin | `bd59b3a6f84f0dcda20d31dd82c4e67c1fcaf96c` |
-
-The [downstream check](../checks/maestro-030/Cargo.toml) pins the commits
-behind the two annotated `v0.1.0` tags. CI fetches the private Unison
-revision from the full checkout and Contour from GitHub. To check
-remote access independently, run the commands below in a fresh environment.
+The [downstream workspace](../checks/downstream/Cargo.toml) compiles
+the [consumer example](../examples/consumers.rs) and synthetic matching
+tests against the released Git dependency. Run the same tests at the
+repository root to check your working tree. Neither build needs Blender.
 
 ## Reproduce the downstream build
 
-Use Rust 1.95 and an isolated runner with read access to private
-Unison through its Git credential helper. Use a fresh Cargo home
-and build directory. From the Unison repository root, run
+Use Rust 1.95 or later. From the Unison repository root, run
 
 ```sh
-export CARGO_NET_GIT_FETCH_WITH_CLI=true GIT_TERMINAL_PROMPT=0
-cd checks/maestro-030
+cd checks/downstream
 cargo fetch --locked
 cargo tree --locked --offline -i contour-math
 cargo test --locked --offline
 cargo run --locked --offline --bin consumers
 ```
 
-Only the fetch needs network access. The tree should show a single
-`contour-math` shared by the check and Unison. The
-[integration tests](../checks/maestro-030/tests/shared_math.rs) verify
-that Unison and the consumer share the same Rust type and that the
-consumer can apply its transforms with `contour-skin`. Skin is a test
-dependency of this separate workspace. Unison depends only on math.
-This workspace compiles the repository's synthetic tests and example
-against Git dependencies. Run `cargo test --locked --offline` at the
-repository root to check those same fixtures against the working tree.
-Neither command needs Blender or a Maestro checkout.
+Only the fetch needs network access. The pins are the commits behind
+the two `v0.1.0` tags. See the [installation example](../README.md#install)
+and [Contour dependency](DEPENDENCIES.md) for the exact revisions.
+
+Expect a single `contour-math` package shared by the consumer and Unison.
+The [integration tests](../checks/downstream/tests/shared_math.rs) check
+that both use the same Rust type and that the caller can apply transforms
+with `contour-skin`. Skin is a test dependency in this workspace.
+
+CI resolves the Unison Git URL from the checkout's full history. To test
+remote access independently, run the commands above in a fresh Cargo
+home and build directory without a local Git URL override.
 
 ## Reading the fixtures
 
@@ -89,15 +78,15 @@ heads. `literal_beats_alias_but_equal_evidence_stays_ambiguous` checks
 duplicate literal targets [1, 3]. `reordered_aliases_and_duplicate_source_rows_preserve_both_skeletons`
 keeps both duplicate sources 3 and 4 matched to target 2 by `Exact`.
 
-Maestro owns snapshot identities, rest-change detection, override
-revalidation, group and weight policy, versioned preset codes and display.
-Unison validates choice indices for the supplied snapshot. A valid index
-alone cannot confirm that a saved choice still refers to the same bone.
-Weight-transfer direction implies no pose direction.
+When saving a match, keep both rig identities and revalidate the choice
+after edits. Unison checks indices against the supplied snapshot. A valid
+index alone cannot confirm that a saved choice still refers to the same
+bone. See [row indices and direction](BOUNDARIES.md#row-indices-and-direction)
+before using a weight correspondence to select a pose driver.
 
 ## Optional evidence for one row
 
-For 0.3.0, `rows.get(source)` gives constant-time borrowed access.
+`rows.get(source)` gives constant-time borrowed access.
 An ambiguous row already carries a reason and a candidate vector. A UI
 can show its length and borrow the first `min(limit, len)` entries
 without copying. No runner-up ranking or confidence score is retained.

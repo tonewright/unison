@@ -82,7 +82,7 @@ and `Shape::path` to inspect tied paths. Pass a `chains::PathChoice` to
 `resolve_with_paths` to select one complete path.
 
 See [the intake example](../examples/intake.rs) for a complete in-memory batch and
-[the intake guide](blender-intake.md) for decision order and compatibility checks.
+[the intake guide](intake.md) for decision order and compatibility checks.
 
 ## Retarget a pose
 

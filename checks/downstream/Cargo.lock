@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "unison-maestro-check"
+name = "unison-downstream-check"
 version = "0.0.0"
 dependencies = [
  "contour-math",
