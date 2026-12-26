@@ -3,5 +3,13 @@
 version = 4
 
 [[package]]
+name = "contour-math"
+version = "0.1.0"
+source = "git+https://github.com/tonewright/contour?rev=5c1060851b41883cb73b89d4a93c82c1dde4cb13#5c1060851b41883cb73b89d4a93c82c1dde4cb13"
+
+[[package]]
 name = "unison"
 version = "0.1.0"
+dependencies = [
+ "contour-math",
+]

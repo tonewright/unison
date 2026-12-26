@@ -1,0 +1,222 @@
+//! Model-space motion on synthetic rigs only.
+use Binding::*;
+use contour_math::{IDENTITY3, Vec3, around, mat_vec, norm, sub, to_matrix};
+use std::f64::consts::FRAC_PI_2;
+use unison::{Bone, Rest, Skeleton, pose::*};
+const X: Vec3 = [1., 0., 0.];
+const Y: Vec3 = [0., 1., 0.];
+const Z: Vec3 = [0., 0., 1.];
+const O: Vec3 = [0.; 3];
+const ID: Option<Affine> = Some(Affine::IDENTITY);
+fn rig(rows: &[(Option<usize>, Vec3)]) -> Skeleton {
+    Skeleton::new(
+        rows.iter()
+            .enumerate()
+            .map(|(i, &(parent, head))| Bone {
+                parent,
+                rest: Some(Rest { head, basis: None }),
+                ..Bone::named(format!("joint {i}"))
+            })
+            .collect(),
+    )
+    .unwrap()
+}
+fn line(n: usize) -> Skeleton {
+    rig(&(0..n)
+        .map(|i| (i.checked_sub(1), [i as f64, 0., 0.]))
+        .collect::<Vec<_>>())
+}
+fn rotate(axis: Vec3, angle: f64) -> Affine {
+    Affine {
+        m: to_matrix(around(axis, angle)),
+        t: O,
+    }
+}
+fn near(a: Vec3, b: Vec3) {
+    assert!(norm(sub(a, b)) < 1e-9, "{a:?} vs {b:?}");
+}
+fn shifted(to: Vec3) -> Option<Affine> {
+    Some(Affine {
+        m: IDENTITY3,
+        t: to,
+    })
+}
+
+#[test]
+fn parent_order_carriers_uniform_scale_and_missing_motion() {
+    let s = rig(&[(Some(2), X), (Some(0), [2., 0., 0.]), (None, O)]);
+    let plan = Plan::new(
+        &s,
+        &line(2),
+        &[
+            Helper {
+                below: 1,
+                share: 0.5,
+            },
+            Match(1),
+            Match(0),
+        ],
+        &[],
+    )
+    .unwrap();
+    let root = Affine {
+        m: rotate(Z, FRAC_PI_2).m.map(|r| r.map(|v| 2. * v)),
+        t: Z,
+    };
+    let out = plan.pose(&[Some(root), ID]).unwrap();
+    near(out[0].apply(X), [0., 2., 1.]);
+    near(out[1].apply([2., 0., 0.]), [0., 4., 1.]);
+    near(mat_vec(&out[0].m, X), [2f64.sqrt(), 2f64.sqrt(), 0.]);
+    let next = plan.pose(&[Some(root), None]).unwrap();
+    assert_eq!(next[0], next[2]);
+    assert_eq!(next[1], next[2]);
+    assert_eq!(plan.pose(&[None, None]).unwrap(), [Affine::IDENTITY; 3]);
+}
+
+#[test]
+fn twist_rows_use_projected_pivots_and_remaining_roll_only() {
+    let s = rig(&[
+        (None, O),
+        (Some(0), [0.25, 0.1, 0.]),
+        (Some(1), [0.75, 0., 0.]),
+        (Some(2), X),
+    ]);
+    let p = Plan::new(
+        &s,
+        &line(2),
+        &[Match(0), Twist { below: 3 }, Twist { below: 3 }, Match(1)],
+        &[],
+    )
+    .unwrap();
+    assert_eq!(p.pivots()[1], [0.25, 0., 0.]);
+    let rolled = rotate(Z, 0.7).then_after(&rotate(X, 1.2));
+    let result = p.pose(&[ID, Some(rolled)]).unwrap();
+    for (i, a) in [(1, 0.3), (2, 0.9)] {
+        near(mat_vec(&result[i].m, Y), rotate(X, a).apply(Y));
+        near(result[i].apply(p.pivots()[i]), p.pivots()[i]);
+    }
+    near(result[3].apply(X), X);
+}
+
+#[test]
+fn bend_is_relative_and_hang_follows_heading() {
+    let s = line(4);
+    let p = Plan::new(
+        &s,
+        &line(3),
+        &[
+            Match(0),
+            Chain {
+                target: 2,
+                reference: 1,
+                axis: X,
+            },
+            Hang { down: Z },
+            Ride,
+        ],
+        &[],
+    )
+    .unwrap();
+    let parent = rotate(Z, 0.3);
+    let reference = rotate(Y, 0.9);
+    let child = reference.then_after(&rotate(X, 1.4));
+    let frame = p
+        .pose(&[Some(parent), Some(reference), Some(child)])
+        .unwrap();
+    near(frame[1].apply(Y), parent.apply(Y));
+    let frame = p
+        .pose(&[
+            Some(parent),
+            Some(reference),
+            Some(reference.then_after(&rotate(Y, 0.6))),
+        ])
+        .unwrap();
+    near(
+        mat_vec(&frame[1].m, X),
+        parent.apply(rotate(Y, 0.6).apply(X)),
+    );
+    near(mat_vec(&frame[2].m, Z), Z);
+    assert_eq!(frame[3], frame[2]);
+}
+
+const ARM: Limb = Limb {
+    root: 0,
+    middle: 1,
+    end: 2,
+};
+#[test]
+fn reach_preserves_lengths_tip_turn_and_reposes_descendants() {
+    let s = line(4);
+    let p = Plan::new(&s, &s, &[Match(0), Match(1), Match(2), Ride], &[ARM]).unwrap();
+    let mut w = Workspace::default();
+    let frame = p
+        .pose_into(&[ID, ID, shifted([-1., 1., 0.]), None], &mut w)
+        .unwrap();
+    near(frame[1].apply(X), X);
+    near(frame[2].apply([2., 0., 0.]), [1., 1., 0.]);
+    near(frame[3].apply([3., 0., 0.]), [2., 1., 0.]);
+    assert_eq!(w.reaches(), [ReachStatus::Reached]);
+    let out = p
+        .pose_into(&[ID, ID, shifted([-2., 4., 0.]), None], &mut w)
+        .unwrap();
+    near(out[2].apply([2., 0., 0.]), [0., 2., 0.]);
+    assert_eq!(w.reaches(), [ReachStatus::Clamped]);
+    for i in 0..3 {
+        let mut input = [ID, ID, shifted([-1., 1., 0.]), None];
+        input[i] = None;
+        let out = p.pose_into(&input, &mut w).unwrap();
+        near(out[2].apply([2., 0., 0.]), [2., 0., 0.]);
+        assert_eq!(w.reaches(), [ReachStatus::Missing]);
+    }
+    assert_eq!(
+        p.pose_into(&[ID; 4], &mut w).unwrap(),
+        [Affine::IDENTITY; 4]
+    );
+    p.pose_into(&[ID, ID, shifted([-1., 0., 0.]), ID], &mut w)
+        .unwrap();
+    assert_eq!(w.reaches(), [ReachStatus::Degenerate]);
+}
+
+#[test]
+fn malformed_inputs_are_errors() {
+    let s = line(3);
+    let b = [Match(0), Match(1), Match(2)];
+    for bad in [
+        Helper {
+            below: 2,
+            share: 1.5,
+        },
+        Twist { below: 0 },
+        Chain {
+            target: 8,
+            reference: 0,
+            axis: X,
+        },
+        Hang { down: O },
+    ] {
+        assert!(Plan::new(&s, &s, &[Match(0), bad, Match(2)], &[]).is_err());
+    }
+    assert!(Plan::new(&s, &s, &b, &[ARM, ARM]).is_err());
+    assert!(Plan::new(&s, &s, &b, &[Limb { end: 8, ..ARM }]).is_err());
+    let p = Plan::new(&s, &s, &b, &[]).unwrap();
+    assert_eq!(p.pose(&[]), Err(Error::Length));
+    for invalid in [
+        Affine::scaled(-1., O),
+        Affine::scaled(0., O),
+        Affine::scaled(f64::NAN, O),
+        Affine::posed([1., 0., 0., 0.], O, [1., 1., 2.]),
+    ] {
+        assert_eq!(p.pose(&[ID, Some(invalid), ID]), Err(Error::Frame(1)));
+    }
+}
+
+#[test]
+fn long_helper_chain_uses_no_recursion() {
+    let s = line(30000);
+    let mut bindings = vec![Ride; 30000];
+    bindings[0] = Match(0);
+    bindings[29999] = Match(1);
+    let p = Plan::new(&s, &line(2), &bindings, &[]).unwrap();
+    let out = p.pose(&[shifted(Y), ID]).unwrap();
+    near(out[29999].apply(O), Y);
+}

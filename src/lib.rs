@@ -4,6 +4,7 @@ pub mod chains;
 pub mod intake;
 mod matching;
 mod names;
+pub mod pose;
 mod skeleton;
 
 pub use matching::{Choice, Gap, MatchError, Matcher, Outcome, Reason, Twists};

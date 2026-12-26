@@ -1,0 +1,441 @@
+// SPDX-FileCopyrightText: 2026 stringwright
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Retarget model-space motion from an animated target to an aligned source.
+//! Adapted from Overtone 12ae671bf, overtone-drive/src/drive.rs and
+//! overtone-borrow/src/lib.rs. Compile once per correspondence revision.
+
+use crate::Skeleton;
+pub use contour_math::Affine;
+use contour_math::{
+    NO_TURN, Quat, Vec3, add, between, column, conjugate, cross, dot, from_matrix, mat_vec, mul,
+    norm, scale, slerp, sub, swing, to_matrix, twist, unit,
+};
+use std::fmt;
+mod reach;
+use reach::Goal;
+pub use reach::{Limb, ReachStatus};
+
+/// A failed rig, binding or frame check. Indices always refer to original rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    /// Wrong number of per-joint inputs.
+    Length,
+    /// Invalid source index.
+    Source(usize),
+    /// Invalid target index.
+    Target(usize),
+    /// Source row without a required rest head.
+    SourceHead(usize),
+    /// Target row without a required rest head.
+    TargetHead(usize),
+    /// Incompatible binding, axis or share at this source row.
+    Binding(usize),
+    /// Invalid or overlapping reach at this index in the limb list.
+    Limb(usize),
+    /// Nonfinite transform or unsupported scale, shear or reflection.
+    Frame(usize),
+    /// Invalid derived coordinates or transform at a source row.
+    Geometry(usize),
+}
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "pose input or calculation failed ({self:?})")
+    }
+}
+impl std::error::Error for Error {}
+
+/// One explicit instruction per source joint. Use structural matches here,
+/// keeping inherited intake links as riders.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Binding {
+    /// Follow the nearest available parent motion. An unbound root stays put.
+    #[default]
+    Ride,
+    /// Take this target's absolute turn from rest.
+    Match(usize),
+    /// Share the lower joint's turn with the parent.
+    Helper {
+        /// Matched source descendant.
+        below: usize,
+        /// Interpolation fraction from parent to lower turn, inclusive [0,1].
+        share: f64,
+    },
+    /// Take only axial roll, distributed by projected position along the limb.
+    Twist {
+        /// Matched source descendant.
+        below: usize,
+    },
+    /// Follow a relative bend, removing roll around the target rest axis.
+    Chain {
+        /// Animated target joint.
+        target: usize,
+        /// Target row mapped from the previous source joint.
+        reference: usize,
+        /// Target joint's longitudinal direction in rest space.
+        axis: Vec3,
+    },
+    /// Preserve the rest lean, following only the parent's heading.
+    Hang {
+        /// Fixed down direction in shared model space.
+        down: Vec3,
+    },
+}
+
+/// A compiled, immutable plan. All hierarchy work and twist projections
+/// happen here, outside the per-frame loop.
+#[derive(Debug)]
+pub struct Plan {
+    order: Vec<usize>,
+    again: Vec<usize>,
+    parent: Vec<Option<usize>>,
+    carrier: Vec<Option<usize>>,
+    joint: Vec<Vec3>,
+    drivers: Vec<Driver>,
+    goals: Vec<Goal>,
+    targets: usize,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Driver {
+    Ride,
+    Match(usize),
+    Between(usize, f64, Option<Vec3>),
+    Chain(usize, usize, Vec3),
+    Hang(Vec3),
+}
+
+fn matched(b: Binding) -> Option<usize> {
+    if let Binding::Match(t) = b {
+        Some(t)
+    } else {
+        None
+    }
+}
+
+fn target_head(rig: &Skeleton, i: usize) -> Result<Vec3, Error> {
+    rig.bones()
+        .get(i)
+        .ok_or(Error::Target(i))?
+        .rest
+        .map(|r| r.head)
+        .ok_or(Error::TargetHead(i))
+}
+
+fn heads(rig: &Skeleton) -> Result<Vec<Vec3>, Error> {
+    rig.bones()
+        .iter()
+        .enumerate()
+        .map(|(i, b)| b.rest.map(|r| r.head).ok_or(Error::SourceHead(i)))
+        .collect()
+}
+
+// Closest *matched* ancestor for a matched joint, skipping intermediate
+// helpers. Ordinary joints follow the actual parent.
+fn ancestors(source: &Skeleton, links: &[Option<usize>]) -> Vec<Option<usize>> {
+    let mut above = vec![None; links.len()];
+    for &i in &source.parent_first {
+        above[i] = source.bones()[i].parent.and_then(|p| {
+            if links[p].is_some() {
+                Some(p)
+            } else {
+                above[p]
+            }
+        });
+    }
+    above
+}
+
+impl Plan {
+    /// Compile validated bindings for aligned source rest heads. Limb indices
+    /// are source rows. An empty limb list disables positional IK.
+    pub fn new(
+        source: &Skeleton,
+        target: &Skeleton,
+        bindings: &[Binding],
+        limbs: &[Limb],
+    ) -> Result<Self, Error> {
+        let n = source.bones().len();
+        if bindings.len() != n {
+            return Err(Error::Length);
+        }
+        let targets = target.bones().len();
+        let check = |t| {
+            if t < targets {
+                Ok(t)
+            } else {
+                Err(Error::Target(t))
+            }
+        };
+        let links: Vec<_> = bindings.iter().copied().map(matched).collect();
+        let above = ancestors(source, &links);
+        let parent: Vec<_> = source.bones().iter().map(|b| b.parent).collect();
+        let mut carrier = parent.clone();
+        let rest = heads(source)?;
+        let mut joint = rest.clone();
+        let mut drivers = vec![Driver::Ride; n];
+        let mut projected = vec![0.; n];
+
+        // Verify each helper actually lies on the path to its indicated
+        // lower match. A parent-first order need not be a DFS interval.
+        let (enter, exit) = intervals(source);
+        for &i in &source.parent_first {
+            let invalid = Error::Binding(i);
+            let dir = |v| unit(v).ok_or(invalid);
+            drivers[i] = match bindings[i] {
+                Binding::Match(t) => {
+                    carrier[i] = above[i].or(parent[i]);
+                    Driver::Match(check(t)?)
+                }
+                Binding::Ride => Driver::Ride,
+                Binding::Hang { down } if parent[i].is_some() => Driver::Hang(dir(down)?),
+                Binding::Chain {
+                    target: t,
+                    reference,
+                    axis,
+                } if parent[i].is_some() => Driver::Chain(check(t)?, check(reference)?, dir(axis)?),
+                Binding::Helper { below, .. } | Binding::Twist { below } => {
+                    let a = above[i].ok_or(invalid)?;
+                    let t = links
+                        .get(below)
+                        .ok_or(Error::Source(below))?
+                        .ok_or(invalid)?;
+                    if above[below] != Some(a) || !(enter[i]..exit[i]).contains(&enter[below]) {
+                        return Err(invalid);
+                    }
+                    if let Binding::Helper { share, .. } = bindings[i] {
+                        if !(0.0..=1.0).contains(&share) {
+                            return Err(invalid);
+                        }
+                        Driver::Between(t, share, None)
+                    } else {
+                        let limb = sub(rest[below], rest[a]);
+                        let axis = dir(limb)?;
+                        let along = (dot(sub(rest[i], rest[a]), axis) / norm(limb)).clamp(0., 1.);
+                        let before = parent[i]
+                            .filter(|&p| bindings[p] == bindings[i])
+                            .map_or(0., |p| projected[p]);
+                        if !along.is_finite() || along < before {
+                            return Err(invalid);
+                        }
+                        projected[i] = along;
+                        joint[i] = add(rest[a], scale(limb, along));
+                        if !joint[i].iter().all(|v| v.is_finite()) {
+                            return Err(Error::Geometry(i));
+                        }
+                        let share = if before < 1. {
+                            (along - before) / (1. - before)
+                        } else {
+                            0.
+                        };
+                        Driver::Between(t, share, Some(axis))
+                    }
+                }
+                _ => return Err(invalid),
+            };
+        }
+        let (goals, again) = reach::compile(source, target, limbs, &links, &above)?;
+        Ok(Self {
+            order: source.parent_first.clone(),
+            again,
+            parent,
+            carrier,
+            joint,
+            drivers,
+            goals,
+            targets,
+        })
+    }
+
+    /// Aligned pivots after twist projection, in original source order.
+    pub fn pivots(&self) -> &[Vec3] {
+        &self.joint
+    }
+
+    /// Evaluate a single frame with a temporary workspace.
+    pub fn pose(&self, now: &[Option<Affine>]) -> Result<Vec<Affine>, Error> {
+        let mut work = Workspace::default();
+        self.pose_into(now, &mut work)?;
+        Ok(work.out)
+    }
+
+    /// One absolute rest-to-now delta per target, in shared model space.
+    /// Missing rows use parent motion. Output maps aligned source rest to now.
+    /// No allocations after warming a workspace of sufficient capacity.
+    pub fn pose_into<'w>(
+        &self,
+        now: &[Option<Affine>],
+        work: &'w mut Workspace,
+    ) -> Result<&'w [Affine], Error> {
+        work.status.clear();
+        if now.len() != self.targets {
+            return Err(Error::Length);
+        }
+        work.input.clear();
+        for (i, m) in now.iter().enumerate() {
+            work.input.push(
+                m.map(|m| Motion::read(m).ok_or(Error::Frame(i)))
+                    .transpose()?,
+            );
+        }
+        let n = self.order.len();
+        work.out.resize(n, Affine::IDENTITY);
+        work.motion.resize(n, Motion::default());
+        work.bends.clear();
+        if !self.goals.is_empty() {
+            work.bends.resize(n, None);
+        }
+        self.pass(&self.order, now, work, false)?;
+        let mut changed = false;
+        for g in &self.goals {
+            let (status, bend) = g.solve(&self.joint, &work.out, now)?;
+            work.status.push(status);
+            if let Some((a, b)) = bend {
+                work.bends[g.limb.root] = Some(a);
+                work.bends[g.limb.middle] = Some(b);
+                changed = true;
+            }
+        }
+        if changed {
+            self.pass(&self.again, now, work, true)?;
+        }
+        Ok(&work.out)
+    }
+
+    fn pass(
+        &self,
+        order: &[usize],
+        now: &[Option<Affine>],
+        w: &mut Workspace,
+        corrected: bool,
+    ) -> Result<(), Error> {
+        for &i in order {
+            let p = self.parent[i];
+            let up = p.map(|p| w.motion[p]).unwrap_or_default();
+            let turn = match self.drivers[i] {
+                Driver::Ride => None,
+                Driver::Match(t) => w.input[t].map(|m| m.q),
+                Driver::Hang(down) => {
+                    Some(mul(between(mat_vec(&to_matrix(up.q), down), down), up.q))
+                }
+                Driver::Chain(t, r, axis) => w.input[t].zip(w.input[r]).map(|(bone, reference)| {
+                    mul(up.q, swing(mul(conjugate(reference.q), bone.q), axis))
+                }),
+                Driver::Between(t, share, axis) => w.input[t].map(|m| match axis {
+                    None => slerp(up.q, m.q, share),
+                    Some(axis) => mul(
+                        up.q,
+                        slerp(NO_TURN, twist(mul(conjugate(up.q), m.q), axis), share),
+                    ),
+                }),
+            };
+            let Some(mut q) = turn else {
+                w.out[i] = p.map_or(Affine::IDENTITY, |p| w.out[p]);
+                w.motion[i] = up;
+                continue;
+            };
+            if corrected && let Some(b) = w.bends[i] {
+                q = mul(b, q);
+            }
+            let pivot = self.joint[i];
+            let (to, size) = if let Some(c) = self.carrier[i] {
+                (w.out[c].apply(pivot), up.size)
+            } else if let Driver::Match(t) = self.drivers[i] {
+                (now[t].unwrap().apply(pivot), w.input[t].unwrap().size)
+            } else {
+                unreachable!("only matched roots turn")
+            };
+            let m = to_matrix(q).map(|row| row.map(|x| x * size));
+            let out = Affine::about(m, pivot, to);
+            if !finite(out) {
+                return Err(Error::Geometry(i));
+            }
+            w.motion[i] = Motion { q, size };
+            w.out[i] = out;
+        }
+        Ok(())
+    }
+}
+
+fn intervals(s: &Skeleton) -> (Vec<usize>, Vec<usize>) {
+    let n = s.bones().len();
+    let mut size = vec![1; n];
+    for &i in s.parent_first.iter().rev() {
+        if let Some(p) = s.bones()[i].parent {
+            size[p] += size[i];
+        }
+    }
+    let mut start = vec![0; n];
+    let mut next = vec![0; n];
+    let mut root = 0;
+    for &i in &s.parent_first {
+        let cursor = match s.bones()[i].parent {
+            Some(p) => &mut next[p],
+            None => &mut root,
+        };
+        start[i] = *cursor;
+        *cursor += size[i];
+        next[i] = start[i] + 1;
+        size[i] += start[i];
+    }
+    (start, size)
+}
+
+fn finite(a: Affine) -> bool {
+    a.t.iter()
+        .chain(a.m.iter().flatten())
+        .all(|v| v.is_finite())
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Motion {
+    q: Quat,
+    size: f64,
+}
+impl Default for Motion {
+    fn default() -> Self {
+        Self {
+            q: NO_TURN,
+            size: 1.,
+        }
+    }
+}
+impl Motion {
+    fn read(a: Affine) -> Option<Self> {
+        if !finite(a) {
+            return None;
+        }
+        let size = norm(column(&a.m, 0));
+        if !size.is_finite() || size <= 1e-12 {
+            return None;
+        }
+        let [x, y, z] = [0, 1, 2].map(|i| scale(column(&a.m, i), 1. / size));
+        if (dot(y, y) - 1.).abs() > 1e-5
+            || dot(x, y).abs() > 1e-5
+            || norm(sub(cross(x, y), z)) > 1e-5
+        {
+            return None;
+        }
+        Some(Self {
+            q: from_matrix(&a.m),
+            size,
+        })
+    }
+}
+
+/// Reusable per-stream memory. Keep the plan immutable across threads.
+#[derive(Default, Debug)]
+pub struct Workspace {
+    input: Vec<Option<Motion>>,
+    motion: Vec<Motion>,
+    out: Vec<Affine>,
+    bends: Vec<Option<Quat>>,
+    status: Vec<ReachStatus>,
+}
+
+impl Workspace {
+    /// One status per requested limb after a successful frame.
+    pub fn reaches(&self) -> &[ReachStatus] {
+        &self.status
+    }
+}

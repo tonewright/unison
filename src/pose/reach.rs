@@ -1,0 +1,154 @@
+// SPDX-FileCopyrightText: 2026 stringwright
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Analytic two-link reach adapted from overtone-drive/src/drive.rs.
+
+use super::*;
+
+/// A two-link reach through three consecutive structural matches. Helpers
+/// can intervene. The animated middle supplies the preferred bend plane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limb {
+    /// Source shoulder or hip.
+    pub root: usize,
+    /// Source elbow or knee.
+    pub middle: usize,
+    /// Source wrist or ankle.
+    pub end: usize,
+}
+
+/// Outcome of an optional positional constraint.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReachStatus {
+    /// The goal is reachable.
+    Reached,
+    /// The nearest reachable distance was used.
+    Clamped,
+    /// One of the three target transforms is missing.
+    Missing,
+    /// The limb has no length, direction or identifiable bend plane.
+    Degenerate,
+}
+
+#[derive(Debug)]
+pub(super) struct Goal {
+    pub limb: Limb,
+    root: usize,
+    bend: usize,
+    end: usize,
+    pole: Vec3,
+    goal: Vec3,
+}
+
+pub(super) fn compile(
+    source: &Skeleton,
+    target: &Skeleton,
+    limbs: &[Limb],
+    links: &[Option<usize>],
+    above: &[Option<usize>],
+) -> Result<(Vec<Goal>, Vec<usize>), Error> {
+    if limbs.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let mut goals = Vec::with_capacity(limbs.len());
+    let mut affected = vec![None; links.len()];
+    for (i, &limb) in limbs.iter().enumerate() {
+        let get = |j: usize| links.get(j).copied().flatten().ok_or(Error::Limb(i));
+        let root = get(limb.root)?;
+        let bend = get(limb.middle)?;
+        let end = get(limb.end)?;
+        if above[limb.middle] != Some(limb.root)
+            || above[limb.end] != Some(limb.middle)
+            || affected[limb.root].replace(i).is_some()
+        {
+            return Err(Error::Limb(i));
+        }
+        goals.push(Goal {
+            limb,
+            root,
+            bend,
+            end,
+            pole: target_head(target, bend)?,
+            goal: target_head(target, end)?,
+        });
+    }
+    let mut again = Vec::new();
+    for &i in &source.parent_first {
+        if let Some(previous) = source.bones()[i].parent.and_then(|p| affected[p]) {
+            if let Some(index) = affected[i] {
+                return Err(Error::Limb(index));
+            }
+            affected[i] = Some(previous);
+        }
+        if affected[i].is_some() {
+            again.push(i);
+        }
+    }
+    Ok((goals, again))
+}
+
+type Solution = (ReachStatus, Option<(Quat, Quat)>);
+
+impl Goal {
+    pub(super) fn solve(
+        &self,
+        joints: &[Vec3],
+        first: &[Affine],
+        now: &[Option<Affine>],
+    ) -> Result<Solution, Error> {
+        use ReachStatus::*;
+        let (Some(_), Some(b), Some(e)) = (now[self.root], now[self.bend], now[self.end]) else {
+            return Ok((Missing, None));
+        };
+        let goal = e.apply(self.goal);
+        let pole = b.apply(self.pole);
+        let at = |i: usize| first[i].apply(joints[i]);
+        let origin = at(self.limb.root);
+        let mid = at(self.limb.middle);
+        let tip = at(self.limb.end);
+        let a = sub(mid, origin);
+        let b = sub(tip, mid);
+        let toward = sub(goal, origin);
+        let (upper, lower, d) = (norm(a), norm(b), norm(toward));
+        if ![upper, lower, d, norm(sub(pole, origin))]
+            .iter()
+            .all(|v| v.is_finite())
+        {
+            return Err(Error::Geometry(self.limb.root));
+        }
+        let Some(axis) = unit(toward) else {
+            return Ok((Degenerate, None));
+        };
+        if upper.min(lower) <= 1e-12 {
+            return Ok((Degenerate, None));
+        }
+        let min = (upper - lower).abs();
+        let max = upper + lower;
+        let reach = d.clamp(min, max);
+        let status = if d == reach { Reached } else { Clamped };
+        // At either limit the pole is irrelevant. Do not bend a straight
+        // limb by adding an arbitrary epsilon to the requested distance.
+        let desired = if reach == max {
+            scale(axis, upper)
+        } else if reach == min {
+            scale(axis, upper.copysign(upper - lower))
+        } else {
+            let side = |v| unit(sub(v, scale(axis, dot(v, axis))));
+            let Some(out) = side(sub(pole, origin)).or_else(|| side(a)) else {
+                return Ok((Degenerate, None));
+            };
+            let cos = ((upper * upper + reach * reach - lower * lower) / (2. * upper * reach))
+                .clamp(-1., 1.);
+            scale(
+                add(scale(axis, cos), scale(out, (1. - cos * cos).sqrt())),
+                upper,
+            )
+        };
+        let root = between(a, desired);
+        let lower = between(
+            mat_vec(&to_matrix(root), b),
+            sub(scale(axis, reach), desired),
+        );
+        Ok((status, Some((root, mul(lower, root)))))
+    }
+}
