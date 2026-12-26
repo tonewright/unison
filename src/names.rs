@@ -113,6 +113,9 @@ pub(crate) fn word(name: &str) -> String {
         .find(|row| row.names.contains(&spelled.as_str()))
     {
         Some(row) => format!("{}{side}", row.word),
+        // Use the same side spelling for both the twist and its limb, even
+        // for numbers and limbs outside the tool alias rows.
+        None if base.contains(" twist ") => format!("{base}{side}"),
         None => name.to_owned(),
     }
 }

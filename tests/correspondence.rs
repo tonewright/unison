@@ -315,3 +315,18 @@ fn empty_inputs_have_no_implicit_root() {
         [gap(Gap::NoCandidate)]
     );
 }
+
+#[test]
+fn same_twist_radius_uses_normalized_side_even_outside_the_alias_table() {
+    let source = Skeleton::new(vec![at("thigh twist 5_r", 0.)]).unwrap();
+    let target = Skeleton::new(vec![at("thigh.R", 0.), at("thigh twist 5.R", 0.125)]).unwrap();
+    let mode = Twists::Nearest {
+        same_name_within: 0.125,
+    };
+    assert_eq!(
+        Matcher::new(&target)
+            .correspond(&source, &[], mode)
+            .unwrap(),
+        [matched(1, Reason::NearbyTwist)]
+    );
+}
