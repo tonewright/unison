@@ -156,7 +156,9 @@ cargo run --locked --offline --example contacts
 ```
 
 [Release checks](docs/release.md) cover the full suite, benchmarks and
-a downstream build from a local source archive. The optional
+a downstream build from a local source archive. The separate
+[Maestro 0.3.0 check](docs/maestro-030.md) exercises the private Git pins
+and documents expected matching results for synthetic rigs. The optional
 [Blender round trip](docs/blender-test.md) reopens 481 frames of synthetic
 motion and verifies fractional playback, coupled contacts and skinning.
 Blender and Python are test tools. The Rust library has no host dependency.
