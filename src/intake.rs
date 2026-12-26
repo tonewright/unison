@@ -336,7 +336,7 @@ impl<'a> Intake<'a> {
     }
 
     fn direct(&self, source: &Skeleton, choices: &[Choice]) -> Result<Vec<Outcome>, Error> {
-        Ok(self.matcher.correspond(
+        Ok(self.matcher.direct(
             source,
             choices,
             Twists::Nearest {
@@ -381,117 +381,14 @@ impl<'a> Intake<'a> {
             },
             paths,
         )?;
-        let selected: std::collections::HashMap<_, _> =
-            paths.iter().map(|p| (p.source, p.tip)).collect();
-        let mut links = vec![None; rows.len()];
-        for (group, p) in analysis
-            .groups
-            .iter()
-            .filter(|g| g.status == Status::Free)
-            .zip(&proposals)
-        {
-            debug_assert_eq!(group.root, p.root);
-            let (joints, method) = match &p.mapping {
-                Ok(Mapping::Swing { joints, .. }) => (joints, Method::Swing),
-                Ok(Mapping::Cloth(joints)) => (joints, Method::Cloth),
-                Err(err) => {
-                    for &i in &group.members {
-                        links[i] = Some((Err(err), p.root));
-                    }
-                    continue;
-                }
-            };
-            for j in joints {
-                links[j.source] = Some((j.target.as_ref().map(|&t| (t, method)), p.root));
-            }
-        }
-
+        let mut links = proposed_rows(&analysis, &proposals, paths);
         let mut result = vec![Decision::Excluded; rows.len()];
         for &i in &source.parent_first {
-            let unresolved = |gap| {
-                if let Some((link, root)) = links[i] {
-                    match link {
-                        Ok((target, method)) => {
-                            let method = selected
-                                .get(&root)
-                                .map_or(method, |&tip| Method::SelectedPath(tip));
-                            return Decision::Match {
-                                target,
-                                method,
-                                distance: None,
-                            };
-                        }
-                        Err(Review::NoTarget | Review::NearBody | Review::NotHanging) => (),
-                        Err(_) => return Decision::Review(Issue::Chain(root)),
-                    }
-                }
-                if let Some(p) = source.bones()[i].parent
-                    && let Decision::Match { target, method, .. } = result[p]
-                {
-                    let owner = if let Method::Ancestor(a) = method {
-                        a
-                    } else {
-                        p
-                    };
-                    return Decision::Match {
-                        target,
-                        method: Method::Ancestor(owner),
-                        distance: None,
-                    };
-                }
-                Decision::Review(Issue::Gap(gap))
-            };
-            result[i] = match &direct[i] {
-                Outcome::Excluded => Decision::Excluded,
-                Outcome::Ambiguous { candidates, reason } => {
-                    Decision::Review(Issue::Direct(*reason, candidates.clone()))
-                }
-                Outcome::Matched { target, reason } => {
-                    let distance = if matches!(reason, Reason::NearbyTwist | Reason::NearestOnLimb)
-                    {
-                        let [x, y, z] = source.bones()[i].rest.unwrap().head;
-                        let [a, b, c] = self.target.rig.bones()[*target].rest.unwrap().head;
-                        Some((x - a).hypot(y - b).hypot(z - c))
-                    } else {
-                        None
-                    };
-                    Decision::Match {
-                        target: *target,
-                        method: Method::Direct(*reason),
-                        distance,
-                    }
-                }
-                Outcome::Unresolved {
-                    gap: gap @ (Gap::MissingHead | Gap::DistanceOverflow),
-                    ..
-                } => Decision::Review(Issue::Gap(*gap)),
-                Outcome::Unresolved { gap, .. }
-                    if links[i].is_some_and(|(_, root)| selected.contains_key(&root)) =>
-                {
-                    unresolved(*gap)
-                }
-                Outcome::Unresolved { gap, .. } => match rows[i].role {
-                    Role::Unknown => unresolved(*gap),
-                    Role::Protected => Decision::Review(Issue::Gap(*gap)),
-                    role => {
-                        let index = &self.positions[matches!(role, Role::Body(_)) as usize];
-                        match index.nearest(
-                            self.target.rig,
-                            &self.sides,
-                            source,
-                            i,
-                            self.rules.radius,
-                        ) {
-                            Ok(Some((target, d))) => Decision::Match {
-                                target,
-                                method: Method::Position,
-                                distance: Some(d),
-                            },
-                            Ok(None) => unresolved(*gap),
-                            Err(issue) => Decision::Review(issue),
-                        }
-                    }
-                },
+            let link = links[i].take();
+            let own = self.own(source, i, rows[i].role, &direct[i], link);
+            result[i] = match own {
+                Ok(decision) => decision,
+                Err(gap) => inherit(source.bones()[i].parent, &result, gap),
             };
         }
         let reach = reach::measure(&analysis, target, &proposals);
@@ -501,5 +398,139 @@ impl<'a> Intake<'a> {
             proposals,
             reach,
         })
+    }
+
+    // Only ordinary gaps are eligible to inherit. An explicit exclusion,
+    // a tie or missing measurement is already a complete decision.
+    fn own(
+        &self,
+        source: &Skeleton,
+        i: usize,
+        role: Role,
+        direct: &Outcome,
+        link: Option<Offer>,
+    ) -> Result<Decision, Gap> {
+        let gap = match direct {
+            Outcome::Excluded => return Ok(Decision::Excluded),
+            Outcome::Ambiguous { candidates, reason } => {
+                return Ok(Decision::Review(Issue::Direct(*reason, candidates.clone())));
+            }
+            Outcome::Matched { target, reason } => {
+                let distance = if matches!(reason, Reason::NearbyTwist | Reason::NearestOnLimb) {
+                    let [x, y, z] = source.bones()[i].rest.unwrap().head;
+                    let [a, b, c] = self.target.rig.bones()[*target].rest.unwrap().head;
+                    Some((x - a).hypot(y - b).hypot(z - c))
+                } else {
+                    None
+                };
+                return Ok(Decision::Match {
+                    target: *target,
+                    method: Method::Direct(*reason),
+                    distance,
+                });
+            }
+            Outcome::Unresolved { gap, .. } => *gap,
+        };
+        if matches!(gap, Gap::MissingHead | Gap::DistanceOverflow) || role == Role::Protected {
+            return Ok(Decision::Review(Issue::Gap(gap)));
+        }
+        if let Some(Offer {
+            explicit: true,
+            decision,
+        }) = link
+        {
+            return Ok(decision);
+        }
+        if role != Role::Unknown {
+            let index = &self.positions[matches!(role, Role::Body(_)) as usize];
+            match index.nearest(self.target.rig, &self.sides, source, i, self.rules.radius) {
+                Ok(Some((target, d))) => {
+                    return Ok(Decision::Match {
+                        target,
+                        method: Method::Position,
+                        distance: Some(d),
+                    });
+                }
+                Err(issue) => return Ok(Decision::Review(issue)),
+                Ok(None) => (),
+            }
+        }
+        link.map(|o| o.decision).ok_or(gap)
+    }
+}
+
+struct Offer {
+    explicit: bool,
+    decision: Decision,
+}
+
+fn proposed_rows(
+    analysis: &Chains<'_>,
+    proposals: &[Proposal],
+    paths: &[PathChoice],
+) -> Vec<Option<Offer>> {
+    let selected: std::collections::HashMap<_, _> =
+        paths.iter().map(|p| (p.source, p.tip)).collect();
+    let mut links: Vec<_> = (0..analysis.rig.bones().len()).map(|_| None).collect();
+    for (group, p) in analysis
+        .groups
+        .iter()
+        .filter(|g| g.status == Status::Free)
+        .zip(proposals)
+    {
+        debug_assert_eq!(group.root, p.root);
+        let tip = selected.get(&p.root);
+        let offer = |decision| {
+            Some(Offer {
+                explicit: tip.is_some(),
+                decision,
+            })
+        };
+        let review = || offer(Decision::Review(Issue::Chain(p.root)));
+        let (joints, method) = match &p.mapping {
+            Ok(Mapping::Swing { joints, .. }) => (
+                joints,
+                tip.map_or(Method::Swing, |&i| Method::SelectedPath(i)),
+            ),
+            Ok(Mapping::Cloth(joints)) => (joints, Method::Cloth),
+            Err(Review::NoTarget | Review::NearBody | Review::NotHanging) => continue,
+            Err(_) => {
+                for &i in &group.members {
+                    links[i] = review();
+                }
+                continue;
+            }
+        };
+        for j in joints {
+            links[j.source] = match j.target {
+                Ok(target) => offer(Decision::Match {
+                    target,
+                    method,
+                    distance: None,
+                }),
+                Err(Review::NoTarget | Review::NearBody | Review::NotHanging) => None,
+                Err(_) => review(),
+            };
+        }
+    }
+    links
+}
+
+fn inherit(parent: Option<usize>, rows: &[Decision], gap: Gap) -> Decision {
+    if let Some(p) = parent
+        && let Decision::Match { target, method, .. } = rows[p]
+    {
+        let owner = if let Method::Ancestor(a) = method {
+            a
+        } else {
+            p
+        };
+        Decision::Match {
+            target,
+            method: Method::Ancestor(owner),
+            distance: None,
+        }
+    } else {
+        Decision::Review(Issue::Gap(gap))
     }
 }

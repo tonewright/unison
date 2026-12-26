@@ -683,3 +683,139 @@ fn choose_a_complete_target_path_with_original_indices_and_no_mask_bypass() {
         );
     }
 }
+
+// Expected target and intake reason from the synthetic Overtone comparison.
+// Overtone's "Word" also includes nearby twists and compatible heads.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum By {
+    Word,
+    Chain,
+    Nearest,
+}
+fn reference_case(src: &[Row], dst: &[Row], tail: &[(usize, By)], outruns: bool) {
+    let (a, rows) = rig(src);
+    let (b, t) = rig(dst);
+    let r = Intake::new(&b, &t, RULES)
+        .unwrap()
+        .prepare(&a, &[])
+        .unwrap()
+        .resolve(&rows)
+        .unwrap();
+    let found: Vec<_> = r
+        .rows
+        .iter()
+        .map(|d| {
+            let Decision::Match {
+                target,
+                method,
+                distance,
+            } = *d
+            else {
+                panic!("unexpected review {d:?} on {src:?}")
+            };
+            let by = match method {
+                Method::Swing | Method::Cloth | Method::SelectedPath(_) => By::Chain,
+                Method::Ancestor(_) => By::Nearest,
+                Method::Direct(_) if distance.is_some_and(|x| x > RULES.radius) => By::Nearest,
+                _ => By::Word,
+            };
+            (target, by)
+        })
+        .collect();
+    assert_eq!(&found[..2], &[(0, By::Word), (1, By::Word)]);
+    assert_eq!(&found[2..], tail, "{src:?} against {dst:?}");
+    let kept: Vec<_> = r
+        .reach
+        .iter()
+        .filter(|s| {
+            matches!(
+                s.assess(REACH).unwrap(),
+                Assessment::Long(_) | Assessment::Below(_)
+            )
+        })
+        .map(|s| s.root)
+        .collect();
+    assert_eq!(
+        kept,
+        if outruns { vec![2] } else { vec![] },
+        "{src:?} against {dst:?}"
+    );
+}
+
+#[test]
+fn overtone_straight_strand_and_fallback_grid() {
+    use By::*;
+    for length in 1..=8 {
+        for target in 0..=8 {
+            let mut dst = TARGET;
+            dst[3].3 = 1.25 - f64::from(target) / 8.;
+            let dst = if target == 0 { &dst[..2] } else { &dst[..] };
+            for role in [HAIR, Unknown] {
+                let mut src = falling(1.25 - f64::from(length) / 8.);
+                if role == HAIR {
+                    src[2].0 = "hair 2.1";
+                    src[3].0 = "hair 2.2";
+                    src[2].4 = role;
+                    src[3].4 = role;
+                }
+                let tail = if target == 0 {
+                    [(1, Nearest); 2]
+                } else {
+                    [
+                        (2, if role == HAIR { Word } else { Chain }),
+                        (
+                            3,
+                            if role == HAIR && target == length {
+                                Word
+                            } else {
+                                Chain
+                            },
+                        ),
+                    ]
+                };
+                let outruns = if target == 0 {
+                    length > 2
+                } else {
+                    2 * length > 3 * target
+                };
+                reference_case(&src, dst, &tail, outruns);
+            }
+        }
+    }
+    let plain = [NECK, HEAD];
+    for step in -50i32..=50 {
+        let d = f64::from(step) / 256.;
+        let close = step.abs() <= 7;
+        let twist = [
+            NECK,
+            HEAD,
+            ("forearm twist 2.L", Some(1), 0.25 + d, 1., Body(0)),
+        ];
+        let limb = [NECK, HEAD, ("forearm.L", Some(1), 0.25, 1., Body(0))];
+        reference_case(
+            &twist,
+            &limb,
+            &[(2, if close { Word } else { Nearest })],
+            false,
+        );
+        let chest = [NECK, HEAD, ("chest", Some(1), 0., 1. + d, Body(0))];
+        reference_case(
+            &chest,
+            &plain,
+            &[if close { (0, Word) } else { (1, Nearest) }],
+            false,
+        );
+        reference_case(
+            &[NECK, HEAD, ("local", Some(1), 0., 1. + d, Unknown)],
+            &plain,
+            &[(1, Nearest)],
+            false,
+        );
+    }
+    reference_case(
+        &[NECK, HEAD, ("neck 1", Some(1), 0., 1.7, Body(0))],
+        &plain,
+        &[(1, Nearest)],
+        false,
+    );
+}

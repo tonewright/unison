@@ -183,6 +183,30 @@ impl<'a> Matcher<'a> {
         choices: &[Choice],
         twists: Twists,
     ) -> Result<Vec<Outcome>, MatchError> {
+        let mut results = self.direct(source, choices, twists)?;
+        // Pass a suggestion down only through unresolved rows.
+        for &i in &source.parent_first {
+            let Some(p) = source.bones()[i].parent else {
+                continue;
+            };
+            let suggestion = match results[p] {
+                Outcome::Matched { .. } => Some(p),
+                Outcome::Unresolved { ancestor, .. } => ancestor,
+                _ => None,
+            };
+            if let Outcome::Unresolved { ancestor, .. } = &mut results[i] {
+                *ancestor = suggestion;
+            }
+        }
+        Ok(results)
+    }
+
+    pub(crate) fn direct(
+        &self,
+        source: &Skeleton,
+        choices: &[Choice],
+        twists: Twists,
+    ) -> Result<Vec<Outcome>, MatchError> {
         if let Twists::Nearest { same_name_within } = twists
             && (!same_name_within.is_finite() || same_name_within < 0.0)
         {
@@ -206,7 +230,7 @@ impl<'a> Matcher<'a> {
             }
         }
 
-        let mut results: Vec<_> = source
+        Ok(source
             .bones()
             .iter()
             .zip(manual)
@@ -218,23 +242,7 @@ impl<'a> Matcher<'a> {
                 Some(Choice::Exclude(_)) => Outcome::Excluded,
                 None => self.automatic(bone, twists),
             })
-            .collect();
-
-        // Pass a suggestion down only through unresolved rows.
-        for &i in &source.parent_first {
-            let Some(p) = source.bones()[i].parent else {
-                continue;
-            };
-            let suggestion = match results[p] {
-                Outcome::Matched { .. } => Some(p),
-                Outcome::Unresolved { ancestor, .. } => ancestor,
-                _ => None,
-            };
-            if let Outcome::Unresolved { ancestor, .. } = &mut results[i] {
-                *ancestor = suggestion;
-            }
-        }
-        Ok(results)
+            .collect())
     }
 
     fn automatic(&self, bone: &Bone, twists: Twists) -> Outcome {
