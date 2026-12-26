@@ -173,12 +173,13 @@ fn masked<'a>(
 
 #[derive(Default)]
 struct Positions {
-    // Sorted by height. Scan only the inclusive slab around a query.
-    known: Vec<(f64, usize)>,
-    missing: Vec<usize>,
+    // Choose the narrowest inclusive slab at query time. A rig can be
+    // nearly flat on any one axis, even among joints of a single role.
+    axes: [Vec<(f64, usize)>; 3],
+    missing: Vec<&'static str>,
 }
 
-fn side(rig: &Skeleton, i: usize) -> &str {
+fn side(rig: &Skeleton, i: usize) -> &'static str {
     rig.bones()[i]
         .label()
         .map_or("", |name| names::sided(name).1)
@@ -188,49 +189,60 @@ impl Positions {
     fn nearest(
         &self,
         rig: &Skeleton,
+        sides: &[&str],
         source: &Skeleton,
         i: usize,
         radius: f64,
     ) -> Result<Option<(usize, f64)>, Issue> {
         let s = side(source, i);
-        let compatible = |j| s.is_empty() || matches!(side(rig, j), "") || s == side(rig, j);
-        if self.missing.iter().any(|&j| compatible(j)) {
+        let compatible = |t: &str| s.is_empty() || t.is_empty() || s == t;
+        if self.missing.iter().any(|t| compatible(t)) {
             return Err(Issue::Gap(Gap::MissingHead));
         }
-        if self.known.is_empty() {
+        if self.axes[0].is_empty() {
             return Ok(None);
         }
         let [x, y, z] = source.bones()[i]
             .rest
             .ok_or(Issue::Gap(Gap::MissingHead))?
             .head;
-        let start = self.known.partition_point(|&(h, _)| z - h > radius);
-        let mut min = radius;
-        let mut best = Vec::new();
-        for &(h, j) in &self.known[start..] {
-            if h - z > radius {
-                break;
-            }
-            if !compatible(j) {
-                continue;
-            }
-            let [a, b, _] = rig.bones()[j].rest.unwrap().head;
-            let d = (x - a).hypot(y - b).hypot(z - h);
-            if d < min {
-                best.clear();
-                min = d;
-            }
-            if d == min {
-                best.push(j);
+        let mut candidates = &self.axes[0][..];
+        for (axis, q) in self.axes.iter().zip([x, y, z]) {
+            let start = axis.partition_point(|&(v, _)| q - v > radius);
+            let end = axis.partition_point(|&(v, _)| v - q <= radius);
+            if end - start < candidates.len() {
+                candidates = &axis[start..end];
+                if candidates.is_empty() {
+                    return Ok(None);
+                }
             }
         }
-        match best.as_slice() {
-            [] => Ok(None),
-            &[j] => Ok(Some((j, min))),
-            _ => {
-                best.sort_unstable();
-                Err(Issue::Position(best))
+        let mut min = radius;
+        let mut best = None;
+        let mut ties = Vec::new();
+        for &(_, j) in candidates {
+            if !compatible(sides[j]) {
+                continue;
             }
+            let [a, b, c] = rig.bones()[j].rest.unwrap().head;
+            let d = (x - a).hypot(y - b).hypot(z - c);
+            if d > min {
+                continue;
+            }
+            if d < min || best.is_none() {
+                ties.clear();
+                best = Some(j);
+                min = d;
+            } else {
+                ties.push(j);
+            }
+        }
+        if ties.is_empty() {
+            Ok(best.map(|j| (j, min)))
+        } else {
+            ties.extend(best);
+            ties.sort_unstable();
+            Err(Issue::Position(ties))
         }
     }
 }
@@ -241,6 +253,7 @@ pub struct Intake<'a> {
     target: Chains<'a>,
     evidence: Vec<Evidence>,
     positions: [Positions; 2],
+    sides: Vec<&'static str>,
     rules: Rules,
 }
 
@@ -255,24 +268,36 @@ impl<'a> Intake<'a> {
         }
         let analysis = Chains::analyze(target, rows, rules.weights)?;
         let mut positions = [Positions::default(), Positions::default()];
+        let sides: Vec<_> = (0..rows.len()).map(|i| side(target, i)).collect();
         for (i, row) in rows.iter().enumerate() {
             if row.role == Role::Protected {
                 continue;
             }
             let index = &mut positions[matches!(row.role, Role::Body(_)) as usize];
             match target.bones()[i].rest {
-                Some(r) => index.known.push((r.head[2], i)),
-                None => index.missing.push(i),
+                Some(r) => {
+                    for (axis, x) in index.axes.iter_mut().zip(r.head) {
+                        axis.push((x, i));
+                    }
+                }
+                None => {
+                    if !index.missing.contains(&sides[i]) {
+                        index.missing.push(sides[i]);
+                    }
+                }
             }
         }
         for index in &mut positions {
-            index.known.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+            for axis in &mut index.axes {
+                axis.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+            }
         }
         Ok(Self {
             matcher: Matcher::new(target),
             target: analysis,
             evidence: rows.to_vec(),
             positions,
+            sides,
             rules,
         })
     }
@@ -422,7 +447,13 @@ impl<'a> Intake<'a> {
                     Role::Protected => Decision::Review(Issue::Gap(*gap)),
                     role => {
                         let index = &self.positions[matches!(role, Role::Body(_)) as usize];
-                        match index.nearest(self.target.rig, source, i, self.rules.radius) {
+                        match index.nearest(
+                            self.target.rig,
+                            &self.sides,
+                            source,
+                            i,
+                            self.rules.radius,
+                        ) {
                             Ok(Some((target, d))) => Decision::Match {
                                 target,
                                 method: Method::Position,

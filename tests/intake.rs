@@ -561,3 +561,62 @@ fn structural_paths_include_blended_targets_and_all_longest_tips() {
     let r = intake.resolve(&a, &rows, &[]).unwrap();
     assert_eq!(r.reach[0].target, Ok(None));
 }
+
+#[test]
+fn indexed_proximity_agrees_with_a_full_three_dimensional_scan() {
+    let grid = |tag: &str, n: usize| {
+        let bones = (0..n)
+            .map(|i| {
+                let head = std::array::from_fn(|axis| {
+                    let j = (i / [1, 7, 49][axis]) % 7;
+                    (j as f64 - 3.) / if tag == "target" { 16. } else { 32. }
+                });
+                Bone {
+                    rest: Some(Rest { head, basis: None }),
+                    ..Bone::named(format!("{tag} {i}"))
+                }
+            })
+            .collect();
+        Skeleton::new(bones).unwrap()
+    };
+    let target = grid("target", 343);
+    let source = grid("source", 343);
+    let rows = vec![
+        Evidence {
+            role: Body(0),
+            mass: 1.,
+            shared: 0.
+        };
+        343
+    ];
+    for radius in [0., 1. / 32., 0.06, 1.] {
+        let intake = Intake::new(&target, &rows, Rules { radius, ..RULES }).unwrap();
+        let r = intake.resolve(&source, &rows, &[]).unwrap();
+        for (i, bone) in source.bones().iter().enumerate() {
+            let [x, y, z] = bone.rest.unwrap().head;
+            let mut candidates = Vec::new();
+            let mut min = radius;
+            for (j, b) in target.bones().iter().enumerate() {
+                let [a, b, c] = b.rest.unwrap().head;
+                let d = (x - a).hypot(y - b).hypot(z - c);
+                if d < min {
+                    min = d;
+                    candidates.clear();
+                }
+                if d == min {
+                    candidates.push(j);
+                }
+            }
+            let expected = match candidates.as_slice() {
+                [] => Decision::Review(Issue::Gap(Gap::NoCandidate)),
+                &[target] => Decision::Match {
+                    target,
+                    method: Method::Position,
+                    distance: Some(min),
+                },
+                _ => Decision::Review(Issue::Position(candidates)),
+            };
+            assert_eq!(r.rows[i], expected, "joint {i} radius {radius}");
+        }
+    }
+}

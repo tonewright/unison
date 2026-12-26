@@ -17,3 +17,7 @@ harness = false
 [[bench]]
 name = "branches"
 harness = false
+
+[[bench]]
+name = "intake"
+harness = false

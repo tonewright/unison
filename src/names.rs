@@ -67,7 +67,7 @@ const SIDED: [Row; 31] = [
     row("pinky 3", &["小指3", "littlefinger3"]),
 ];
 
-pub(crate) fn sided(name: &str) -> (&str, &str) {
+pub(crate) fn sided(name: &str) -> (&str, &'static str) {
     let ending = |suffix: &str, side| name.strip_suffix(suffix).map(|base| (base, side));
     let by_end = [
         (".L", ".L"),
