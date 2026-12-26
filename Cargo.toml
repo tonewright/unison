@@ -1,0 +1,10 @@
+[package]
+name = "unison"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "In-memory rest skeleton analysis and bone correspondence"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
