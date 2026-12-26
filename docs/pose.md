@@ -129,7 +129,9 @@ branches across unmatched rows. Overtone may take the first of several
 descendants of an unmatched child. Unison rejects ambiguous helper choices,
 uses exact reachable limits to avoid bending a straight limb and leaves
 the first pose intact if any reach driver is missing. Ambiguous landmarks
-require a caller decision. No Blender, game or real asset was exercised.
+require a caller decision. The original comparison ran without Blender,
+games or real assets. The separate [Blender test](blender-test.md) checks
+the full pose and skin evaluation on synthetic armatures.
 
 ## Cost
 

@@ -139,6 +139,10 @@ cargo bench --locked --offline --bench intake
 cargo bench --locked --offline --bench pose
 ```
 
+An [optional Blender round trip](docs/blender-test.md) builds synthetic
+rigs, retargets two motions, bakes actions and verifies the reopened
+scene. It requires a local Blender executable.
+
 The benchmarks measure direct matching, weighted forks, positional
 intake and pose evaluation on synthetic rigs. None makes timing assertions.
 
