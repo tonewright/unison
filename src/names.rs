@@ -10,60 +10,70 @@ use std::{
 };
 
 type Aliases = HashMap<&'static str, &'static str>;
-#[derive(Default)]
+type Markers = &'static [[&'static str; 2]];
+type Rows = &'static [(&'static str, &'static [&'static str])];
+
+struct Imports {
+    prefixes: Markers,
+    suffixes: Markers,
+    import_prefixes: Markers,
+    special_namespace: &'static str,
+    deform_prefix: &'static str,
+    twist: &'static str,
+    local: &'static [&'static str],
+    segments: &'static [&'static str],
+    middle: Rows,
+    sided: Rows,
+    import_center: Rows,
+    import_side: Rows,
+    mix_center: Rows,
+    mix_side: Rows,
+}
+
+const INPUT: Imports = include!(concat!(env!("OUT_DIR"), "/imports.rs"));
+
 struct Dictionary {
     canonical: [HashSet<&'static str>; 2],
     aliases: [Aliases; 2],
     imports: [Aliases; 2],
-    mixamo: [Aliases; 2],
+    special: [Aliases; 2],
 }
 fn dictionary() -> &'static Dictionary {
-    static DATA: OnceLock<Dictionary> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let mut d = Dictionary::default();
-        for row in include_str!("../profiles/legacy.txt")
-            .lines()
-            .filter(|s| !s.starts_with('#'))
-        {
-            let mut cells = row.split('|');
-            let group = cells.next().unwrap();
-            let word = cells.next().unwrap();
-            let side = usize::from(group.ends_with("side") || group == "sided");
-            let index = match group {
-                "middle" | "sided" => {
-                    d.canonical[side].insert(word);
-                    &mut d.aliases[side]
-                }
-                "import_center" | "import_side" => &mut d.imports[side],
-                "mix_center" | "mix_side" => &mut d.mixamo[side],
-                _ => unreachable!("unknown legacy group"),
-            };
-            for alias in cells {
-                assert!(index.insert(alias, word).is_none());
+    fn index(rows: Rows) -> Aliases {
+        let mut aliases = Aliases::new();
+        for &(word, names) in rows {
+            for &name in names {
+                assert!(
+                    aliases.insert(name, word).is_none(),
+                    "repeated legacy alias {name:?}"
+                );
             }
         }
-        d
+        aliases
+    }
+    static DATA: OnceLock<Dictionary> = OnceLock::new();
+    DATA.get_or_init(|| {
+        let ordinary = [INPUT.middle, INPUT.sided];
+        Dictionary {
+            canonical: ordinary.map(|rows| rows.iter().map(|row| row.0).collect()),
+            aliases: ordinary.map(index),
+            imports: [INPUT.import_center, INPUT.import_side].map(index),
+            special: [INPUT.mix_center, INPUT.mix_side].map(index),
+        }
     })
 }
 
 pub(crate) fn sided(name: &str) -> (&str, &'static str) {
-    let ending = |suffix: &str, side| name.strip_suffix(suffix).map(|base| (base, side));
-    let by_end = [
-        (".L", ".L"),
-        ("_L", ".L"),
-        (".l", ".L"),
-        ("_l", ".L"),
-        (".R", ".R"),
-        ("_R", ".R"),
-        (".r", ".R"),
-        ("_r", ".R"),
-    ];
-    name.strip_prefix('左')
-        .map(|base| (base, ".L"))
-        .or(name.strip_prefix('右').map(|base| (base, ".R")))
-        .or(by_end
-            .into_iter()
-            .find_map(|(suffix, side)| ending(suffix, side)))
+    INPUT
+        .prefixes
+        .iter()
+        .find_map(|&[prefix, side]| name.strip_prefix(prefix).map(|base| (base, side)))
+        .or_else(|| {
+            INPUT
+                .suffixes
+                .iter()
+                .find_map(|&[suffix, side]| name.strip_suffix(suffix).map(|base| (base, side)))
+        })
         .unwrap_or((name, ""))
 }
 
@@ -78,25 +88,29 @@ fn narrow(c: char) -> char {
 // namespace, numeric suffixes and original case for literal comparison.
 fn imported(name: &str) -> Option<(&'static str, &'static str)> {
     let (scope, leaf) = name.rsplit_once(':').unwrap_or(("", name));
-    let mixamo = scope.rsplit(':').next()?.eq_ignore_ascii_case("mixamorig");
-    let leaf = leaf.strip_prefix("DEF-").unwrap_or(leaf);
+    let d = dictionary();
+    let special = scope
+        .rsplit(':')
+        .next()?
+        .eq_ignore_ascii_case(INPUT.special_namespace);
+    let leaf = leaf.strip_prefix(INPUT.deform_prefix).unwrap_or(leaf);
     let (base, suffix) = sided(leaf);
     let lower = base.to_ascii_lowercase();
     let lookup = |stem: &str, side: usize| {
-        let d = dictionary();
-        if mixamo && let Some(word) = d.mixamo[side].get(stem) {
+        if special && let Some(word) = d.special[side].get(stem) {
             return Some(*word);
         }
         d.imports[side].get(stem).copied()
     };
     let (stem, side) = if suffix.is_empty() {
-        if let Some(stem) = lower.strip_prefix("left") {
-            (stem, ".L")
-        } else if let Some(stem) = lower.strip_prefix("right") {
-            (stem, ".R")
-        } else {
+        let Some(pair) = INPUT
+            .import_prefixes
+            .iter()
+            .find_map(|&[prefix, side]| lower.strip_prefix(prefix).map(|stem| (stem, side)))
+        else {
             return Some((lookup(&lower, 0)?, ""));
-        }
+        };
+        pair
     } else {
         (lower.as_str(), suffix)
     };
@@ -136,7 +150,7 @@ pub(crate) fn word(name: &str) -> String {
         Some(word) => format!("{word}{side}"),
         // Use the same side spelling for both the twist and its limb, even
         // for numbers and limbs outside the tool alias rows.
-        None if base.contains(" twist ") => format!("{base}{side}"),
+        None if is_twist(base) => format!("{base}{side}"),
         None => name.to_owned(),
     }
 }
@@ -145,25 +159,27 @@ pub(crate) fn word(name: &str) -> String {
 pub(crate) fn chain(word: &str) -> bool {
     let leaf = word.rsplit(':').next().unwrap_or(word);
     let first = leaf
-        .strip_prefix("DEF-")
+        .strip_prefix(INPUT.deform_prefix)
         .unwrap_or(leaf)
         .split([' ', '.'])
         .next()
         .unwrap_or_default();
-    ["hair", "skirt", "cloth", "face"]
-        .iter()
-        .any(|s| first.eq_ignore_ascii_case(s))
+    INPUT.local.iter().any(|s| first.eq_ignore_ascii_case(s))
+}
+
+pub(crate) fn is_twist(label: &str) -> bool {
+    label.contains(INPUT.twist)
 }
 
 pub(crate) fn limb(word: &str) -> Option<String> {
     let (stem, side) = sided(word);
-    let (base, _) = stem.split_once(" twist ")?;
+    let (base, _) = stem.split_once(INPUT.twist)?;
     Some(format!("{base}{side}"))
 }
 
 pub(crate) fn segment_base(word: &str) -> Option<&str> {
     let (base, digits) = word.rsplit_once(' ')?;
-    (matches!(base, "neck" | "spine")
+    (INPUT.segments.contains(&base)
         && !digits.is_empty()
         && digits.bytes().all(|b| b.is_ascii_digit()))
     .then_some(base)

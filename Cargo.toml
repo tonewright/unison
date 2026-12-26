@@ -17,6 +17,10 @@ serde = { version = "1", features = ["derive"], optional = true }
 toml = { version = "1", default-features = false, features = ["std", "parse", "serde"], optional = true }
 contour-math = { git = "https://github.com/tonewright/contour", rev = "bd59b3a6f84f0dcda20d31dd82c4e67c1fcaf96c" }
 
+# Compile shipped profile data without linking a TOML parser by default.
+[build-dependencies]
+toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
+
 [lints.rust]
 unsafe_code = "forbid"
 missing_docs = "deny"

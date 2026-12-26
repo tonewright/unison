@@ -1,108 +1,51 @@
-//! Small, editable humanoid conventions, each compiled once on first use.
-//! These cover common spellings, not every exporter or control rig.
-//! Clone a [CompiledProfile::definition] to customize a convention.
+//! Ready-to-use naming conventions compiled from the shipped profile files.
+//! Each index is shared across calls. Clone [CompiledProfile::definition]
+//! to derive a per-project convention without mutating the default.
 
-use super::{BoneRule, CompiledProfile, NamingProfile};
+use super::{BoneRule, CompiledProfile, Formats, NamingProfile, Sides};
 use std::sync::OnceLock;
 
-fn humanoid(profile: NamingProfile, column: usize) -> NamingProfile {
-    let mut profile = profile;
-    for line in include_str!("../../profiles/humanoid.txt")
-        .lines()
-        .filter(|s| !s.starts_with('#'))
-    {
-        let mut cells = line.split('|');
-        let role = cells.next().unwrap();
-        let kind = cells.next().unwrap();
-        let cell = cells.nth(column).unwrap();
-        if cell.is_empty() {
-            continue;
+/// The complete editable default, embedded for hosts that offer a template.
+pub const DEFAULT_TOML: &str = include_str!("../../profiles/default.toml");
+
+macro_rules! bundled {
+    ($name:ident, $file:literal, $description:literal) => {
+        #[doc=$description]
+        pub fn $name() -> &'static CompiledProfile {
+            static PROFILE: OnceLock<CompiledProfile> = OnceLock::new();
+            PROFILE.get_or_init(|| {
+                let definition = include!(concat!(env!("OUT_DIR"), "/", $file, ".rs"));
+                definition
+                    .compile()
+                    .expect(concat!("invalid profile ", $file))
+            })
         }
-        let mut names = cell.split(',');
-        let mut rule = BoneRule::new(names.next().unwrap());
-        rule.aliases = names.map(String::from).collect();
-        rule.sided = kind.starts_with("sided");
-        rule.twist_of = role.strip_suffix("_twist").map(String::from);
-        let mut key = role.to_owned();
-        if let Some((_, index)) = kind.split_once(':') {
-            if index == "*" {
-                rule.numbered = true;
-            } else {
-                rule.segment = Some(index.parse().unwrap());
-                rule.role = Some(role.into());
-                key = format!("{role}_{index}");
-            }
-        }
-        assert!(profile.bones.insert(key, rule).is_none());
-    }
-    profile
+    };
 }
 
-/// Canonical Unison spellings such as `upper arm.L`.
-pub fn unison() -> &'static CompiledProfile {
-    static PROFILE: OnceLock<CompiledProfile> = OnceLock::new();
-    PROFILE.get_or_init(|| {
-        humanoid(NamingProfile::builder("unison"), 0)
-            .compile()
-            .unwrap()
-    })
+// The raw definition supplies omitted template fields to every profile.
+// Keep it separate from the compiled index to avoid recursive initialization.
+pub(super) fn defaults() -> &'static NamingProfile {
+    static DATA: OnceLock<NamingProfile> = OnceLock::new();
+    DATA.get_or_init(|| include!(concat!(env!("OUT_DIR"), "/default.rs")))
 }
 
-/// ASCII case-insensitive, dot-suffixed labels such as `UpperArm.L`.
-pub fn generic() -> &'static CompiledProfile {
+/// Default Unison naming convention. See [DEFAULT_TOML].
+pub fn default() -> &'static CompiledProfile {
     static PROFILE: OnceLock<CompiledProfile> = OnceLock::new();
-    PROFILE.get_or_init(|| {
-        let mut p = NamingProfile::builder("generic");
-        p.ignore_ascii_case = Some(true);
-        p.format.numbered = Some("{name}{index}.{side}".into());
-        humanoid(p, 1).compile().unwrap()
-    })
+    PROFILE.get_or_init(|| defaults().compile().expect("invalid default profile"))
 }
-
-/// Namespaced Mixamo labels such as `mixamorig:LeftArm`.
-pub fn mixamo() -> &'static CompiledProfile {
-    static PROFILE: OnceLock<CompiledProfile> = OnceLock::new();
-    PROFILE.get_or_init(|| {
-        let mut p = NamingProfile::builder("mixamo")
-            .sides("Left", "Right")
-            .sided_format("mixamorig:{side}{name}");
-        p.format.center = Some("mixamorig:{name}".into());
-        p.format.numbered = Some("mixamorig:{side}{name}{index}".into());
-        humanoid(p, 2).compile().unwrap()
-    })
-}
-
-/// Rigify deform labels. Reserve mechanism and original bones.
-pub fn rigify() -> &'static CompiledProfile {
-    static PROFILE: OnceLock<CompiledProfile> = OnceLock::new();
-    PROFILE.get_or_init(|| {
-        let mut p = NamingProfile::builder("rigify").sided_format("DEF-{name}.{side}");
-        p.format.center = Some("DEF-{name}".into());
-        p.format.numbered = Some("DEF-{name}.{index:02}.{side}".into());
-        p.protected_prefixes = vec!["MCH-".into(), "ORG-".into()];
-        humanoid(p, 3).compile().unwrap()
-    })
-}
-
-/// Japanese MMD labels with a zero-based thumb.
-pub fn mmd() -> &'static CompiledProfile {
-    static PROFILE: OnceLock<CompiledProfile> = OnceLock::new();
-    PROFILE.get_or_init(|| {
-        let mut p = NamingProfile::builder("mmd")
-            .sides("左", "右")
-            .sided_format("{side}{name}");
-        p.format.numbered = Some("{side}{name}{index}".into());
-        let mut p = humanoid(p, 4);
-        p.bones.get_mut("thumb").unwrap().offset = 1;
-        p.compile().unwrap()
-    })
-}
-
-/// Full literal comparison. No anatomy, chain or twist inference.
-pub fn literal() -> &'static CompiledProfile {
-    static PROFILE: OnceLock<CompiledProfile> = OnceLock::new();
-    PROFILE.get_or_init(|| NamingProfile::builder("literal").compile().unwrap())
-}
+/// Canonical Unison profile, the same instance as [default].
+pub use default as unison;
+bundled!(generic, "generic", "Generic humanoid labels.");
+bundled!(mixamo, "mixamo", "Namespaced Mixamo labels.");
+bundled!(rigify, "rigify", "Selected Rigify deform labels.");
+bundled!(mmd, "mmd", "Selected Japanese MMD labels.");
+bundled!(
+    literal,
+    "literal",
+    "Literal comparison without anatomical inference."
+);
 
 /// Compatibility adapter for 0.1 normalization. Its definition describes
 /// canonical outputs. The historical import grammar runs before lookup.

@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 stringwright
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Includes humanoid spellings adapted from Overtone f1d095b11, overtone-borrow/src/humanoid.rs.
+
+version = 1
+name = "rigify"
+ignore_ascii_case = false
+protected_prefixes = ["MCH-", "ORG-"]
+
+[side]
+left = "L"
+right = "R"
+
+[format]
+center = "DEF-{name}"
+sided = "DEF-{name}.{side}"
+center_numbered = "{name} {index}"
+numbered = "DEF-{name}.{index:02}.{side}"
+
+[bones]
+hips = { name = "spine", sided = false }
+spine_1 = { name = "spine.001", sided = false, role = "spine", segment = 1 }
+spine_2 = { name = "spine.002", sided = false, role = "spine", segment = 2 }
+chest = { name = "spine.003", sided = false }
+neck = { name = "spine.004", sided = false }
+head = { name = "spine.006", sided = false }
+clavicle = { name = "shoulder" }
+upper_arm = { name = "upper_arm" }
+forearm = { name = "forearm" }
+hand = { name = "hand" }
+thigh = { name = "thigh" }
+calf = { name = "shin" }
+foot = { name = "foot" }
+toe = { name = "toe" }
+thumb = { name = "thumb", numbered = true }
+index = { name = "f_index", numbered = true }
+middle = { name = "f_middle", numbered = true }
+ring = { name = "f_ring", numbered = true }
+pinky = { name = "f_pinky", numbered = true }

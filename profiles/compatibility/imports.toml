@@ -1,0 +1,81 @@
+# SPDX-FileCopyrightText: 2026 stringwright
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Adapted from Overtone f1d095b11, overtone-borrow/src/humanoid.rs.
+# Historical import rules for plain skeletons. Order within each marker list
+# resolves overlapping prefixes or suffixes. The canonical sides are internal.
+prefixes = [["左", ".L"], ["右", ".R"]]
+suffixes = [
+    [".L", ".L"], ["_L", ".L"], [".l", ".L"], ["_l", ".L"],
+    [".R", ".R"], ["_R", ".R"], [".r", ".R"], ["_r", ".R"],
+]
+import_prefixes = [["left", ".L"], ["right", ".R"]]
+special_namespace = "mixamorig"
+deform_prefix = "DEF-"
+twist = " twist "
+local = ["hair", "skirt", "cloth", "face"]
+segments = ["neck", "spine"]
+
+[middle]
+"hips" = ["下半身", "lowerbody"]
+"spine 1" = ["上半身", "upperbody"]
+"spine 2" = ["上半身2", "upperbody2"]
+"chest" = ["上半身3", "upperbody3"]
+"neck" = ["首", "neck"]
+"head" = ["頭", "head"]
+
+[sided]
+"clavicle" = ["肩", "shoulder"]
+"upper arm" = ["腕", "arm"]
+"forearm" = ["ひじ", "elbow"]
+"hand" = ["手首", "wrist"]
+"upper arm twist 1" = ["腕捩1", "armtwist1"]
+"upper arm twist 2" = ["腕捩2", "armtwist2"]
+"upper arm twist 3" = ["腕捩3", "armtwist3"]
+"upper arm twist 4" = ["腕捩", "armtwist"]
+"forearm twist 1" = ["手捩1", "handtwist1"]
+"forearm twist 2" = ["手捩2", "handtwist2"]
+"forearm twist 3" = ["手捩3", "handtwist3"]
+"forearm twist 4" = ["手捩", "handtwist"]
+"thigh" = ["足", "足d", "leg", "legd"]
+"calf" = ["ひざ", "ひざd", "knee", "kneed"]
+"foot" = ["足首", "足首d", "ankle", "ankled"]
+"toe" = ["足先ex", "足先", "つま先", "toe", "toetip", "legtip", "legtipex"]
+"thumb 1" = ["親指0", "thumb0"]
+"thumb 2" = ["親指1", "thumb1"]
+"thumb 3" = ["親指2", "thumb2"]
+"index 1" = ["人指1", "人差指1", "indexfinger1"]
+"index 2" = ["人指2", "人差指2", "indexfinger2"]
+"index 3" = ["人指3", "人差指3", "indexfinger3"]
+"middle 1" = ["中指1", "middlefinger1"]
+"middle 2" = ["中指2", "middlefinger2"]
+"middle 3" = ["中指3", "middlefinger3"]
+"ring 1" = ["薬指1", "ringfinger1"]
+"ring 2" = ["薬指2", "ringfinger2"]
+"ring 3" = ["薬指3", "ringfinger3"]
+"pinky 1" = ["小指1", "littlefinger1"]
+"pinky 2" = ["小指2", "littlefinger2"]
+"pinky 3" = ["小指3", "littlefinger3"]
+
+[import_center]
+"hips" = ["hips", "pelvis"]
+"neck" = ["neck"]
+"head" = ["head"]
+"chest" = ["chest"]
+
+[mix_center]
+"spine 1" = ["spine"]
+"spine 2" = ["spine1"]
+"chest" = ["spine2"]
+
+[import_side]
+"clavicle" = ["shoulder", "clavicle"]
+"upper arm" = ["arm", "upperarm", "upper_arm", "upper arm"]
+"forearm" = ["forearm", "lowerarm", "lower_arm", "lower arm"]
+"hand" = ["hand", "wrist"]
+"thigh" = ["upleg", "upperleg", "upper_leg", "thigh"]
+"calf" = ["lowerleg", "lower_leg", "calf", "shin"]
+"foot" = ["foot", "ankle"]
+"toe" = ["toebase", "toe"]
+
+[mix_side]
+"calf" = ["leg"]

@@ -3,7 +3,7 @@ use crate::chains::Kind;
 use std::collections::{BTreeMap, HashSet};
 
 /// Literal side markers. Defaults to L and R.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(
     feature = "toml",
     derive(serde::Deserialize),
@@ -19,7 +19,7 @@ pub struct Sides {
 /// Each field inherits independently. All patterns require exactly one
 /// `{name}`. Sided patterns require `{side}`. Numbered patterns require
 /// `{index}` or a minimum width, such as `{index:02}`.
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
 #[cfg_attr(
     feature = "toml",
     derive(serde::Deserialize),
@@ -41,7 +41,7 @@ fn yes() -> bool {
 }
 
 /// One spelling and its input aliases. Use [BoneRule::new] for sided bones.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(
     feature = "toml",
     derive(serde::Deserialize),
@@ -94,7 +94,7 @@ impl BoneRule {
 
 /// Editable profile definition. Build in memory, or enable `toml` to read
 /// the same structure from text supplied by your application.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(
     feature = "toml",
     derive(serde::Deserialize),
@@ -205,7 +205,15 @@ impl NamingProfile {
                 .get(name)
                 .ok_or_else(|| ProfileError::Missing(name.clone()))?;
         }
-        let mut merged = Self::builder(&self.name);
+        // Inherit only syntax implicitly. The vocabulary and reservations
+        // require an explicit parent, so literal-only profiles stay empty.
+        let defaults = super::profiles::defaults();
+        let mut merged = Self {
+            side: defaults.side.clone(),
+            format: defaults.format.clone(),
+            ignore_ascii_case: defaults.ignore_ascii_case,
+            ..Self::builder(&self.name)
+        };
         for p in stack.into_iter().rev() {
             fn apply<T: Clone>(to: &mut Option<T>, from: &Option<T>) {
                 if from.is_some() {

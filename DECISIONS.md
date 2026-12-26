@@ -27,6 +27,15 @@ each rig independently. The matcher compares roles, sides and segments.
 Keeping original names makes exact ties and rename conflicts reviewable.
 Existing callers keep the [plain matcher](docs/compatibility.md#direct-matcher-limits).
 
+## Ship editable conventions
+
+The bundled [default](profiles/default.toml) and the other public conventions
+use the author profile schema. Cargo builds them from their files so the
+default library needs no runtime parser or paths. Tests compare each bundled
+definition with the runtime TOML loader. Historical matching has a separate
+[import table](profiles/compatibility/imports.toml) because its inputs
+combine several dialects and its precedence is part of the released API.
+
 ## Separate recognition from edits
 
 Weight summaries and attachment votes are sufficient for chain analysis.

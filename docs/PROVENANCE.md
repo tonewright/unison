@@ -11,11 +11,14 @@ The adaptations preserve input indices, report ambiguous matches,
 accept caller-supplied weight summaries and reuse compiled pose plans.
 The source files retain their copyright and license notices.
 
-The [legacy dictionary](../profiles/legacy.txt) retains the imported
+The [legacy dictionary](../profiles/compatibility/imports.toml) retains the imported
 alias rows and Unison's historical tool spellings. The default matcher
-uses the original precedence with indexed lookup. The separate
-[profile vocabulary](../profiles/humanoid.txt) reuses the humanoid
-spellings and defines explicit conventions for opt-in analysis.
+uses the original precedence with indexed lookup. The [default profile](../profiles/default.toml)
+and [other conventions](NAMING.md#starting-points) reuse the humanoid
+spellings for opt-in analysis. The compatibility table preserves all
+six central and 31 sided alias rows from the original humanoid table.
+This covers input spellings. Host-generated helper labels and local
+chain numbers have additional meaning in Overtone.
 See [profile differences](NAMING.md#starting-points).
 
 ## Sources and comparisons

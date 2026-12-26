@@ -5,6 +5,8 @@
 - Added [author-defined bone naming](docs/NAMING.md), optional TOML input,
   profile detection and rename previews. Matching, intake and pose setup
   share analyzed names. Plain skeletons retain the existing rules.
+- Moved built-in conventions into editable TOML files. Hosts can use
+  `profiles::DEFAULT_TOML` as a starting point for project profiles.
 - Added Linux and Windows verification on GitHub Actions and a separate
   check against the released Git dependency.
 - Added installation, integration and contributor guides.

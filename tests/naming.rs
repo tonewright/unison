@@ -382,3 +382,61 @@ fn every_builtin_preferred_output_has_a_unique_inverse() {
         }
     }
 }
+
+#[test]
+fn the_default_is_the_unison_convention() {
+    let default = profiles::default();
+    assert!(std::ptr::eq(default, profiles::unison()));
+    assert_eq!(
+        parse(default, "upper arm.L"),
+        id("upper_arm", Some(Side::Left), None)
+    );
+    assert_eq!(default.parse("LeftArm"), NameResolution::Unknown);
+}
+
+#[cfg(feature = "toml")]
+#[test]
+fn embedded_profiles_match_their_editable_toml() {
+    use profiles::*;
+    for (profile, text) in [
+        (unison(), DEFAULT_TOML),
+        (generic(), include_str!("../profiles/generic.toml")),
+        (mixamo(), include_str!("../profiles/mixamo.toml")),
+        (rigify(), include_str!("../profiles/rigify.toml")),
+        (mmd(), include_str!("../profiles/mmd.toml")),
+        (literal(), include_str!("../profiles/literal.toml")),
+    ] {
+        let loaded = NamingProfile::from_toml(text).unwrap().compile().unwrap();
+        assert_eq!(loaded.definition(), profile.definition());
+    }
+}
+
+#[cfg(feature = "toml")]
+#[test]
+fn override_only_one_spelling_in_a_file() {
+    let base = profiles::default();
+    let child = NamingProfile::from_toml(
+        r#"
+version = 1
+name = "Project"
+extends = "unison"
+[bones.upper_arm]
+name = "Bicep"
+aliases = ["Arm"]
+"#,
+    )
+    .unwrap();
+    let custom = child
+        .compile_with(std::slice::from_ref(base.definition()))
+        .unwrap();
+    assert_eq!(
+        custom.format(&parse(base, "upper arm.R")).unwrap(),
+        "Bicep.R"
+    );
+    assert_eq!(parse(&custom, "Arm.L"), parse(base, "upper arm.L"));
+    assert_eq!(
+        parse(&custom, "forearm twist 2.L"),
+        parse(base, "forearm twist 2.L")
+    );
+    assert_eq!(base.parse("Bicep.R"), NameResolution::Unknown);
+}

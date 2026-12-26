@@ -24,8 +24,18 @@ def run(directory, *args, capture=False, **env):
 def metadata(source):
     data = json.loads(run(source, "cargo", "metadata", "--format-version", "1", *LOCKED, capture=True))
     packages = data["packages"]
-    if sorted(p["name"] for p in packages) != ["contour-math", "unison"]:
+    def graph(edges):
+        tree = run(source, "cargo", "tree", *LOCKED, "--edges", edges,
+                   "--prefix", "none", "--format", "{p}", capture=True)
+        return {line.split()[0] for line in tree.decode().splitlines()}
+
+    # Cargo metadata may include unused target-specific packages.
+    runtime = {"unison", "contour-math"}
+    build = {"toml", "serde_core", "serde_spanned", "toml_datetime", "toml_parser", "winnow"}
+    if graph("normal") != runtime or graph("normal,build") != runtime | build:
         raise SystemExit("Unexpected dependency graph. Review the library boundary.")
+    if sum(p["name"] == "contour-math" for p in packages) != 1:
+        raise SystemExit("Expected one shared contour-math revision.")
     root = next(p for p in packages if p["id"] == data["resolve"]["root"])
     math = next(p for p in packages if p["name"] == "contour-math")
     if root["publish"] != [] or root["license"] != "GPL-3.0-or-later":

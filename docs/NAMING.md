@@ -4,6 +4,45 @@ This API is on the development branch. The v0.1.0 pin in the README
 supports the [original matcher](compatibility.md#direct-matcher-limits).
 Existing callers can keep using plain skeletons.
 
+## Start from the default
+
+[default.toml](../profiles/default.toml) defines the Unison convention.
+Copy it to change the full vocabulary or extend it to change a few rules.
+Hosts can offer its source as a template with `profiles::DEFAULT_TOML`.
+The compiled profile is available as `profiles::default()` and `profiles::unison()`.
+Both return the same immutable index.
+
+A project can change just the upper arm in a short file.
+
+```toml
+version = 1
+name = "Project"
+extends = "unison"
+
+[bones.upper_arm]
+name = "Bicep"
+aliases = ["Arm"]
+```
+
+With the `toml` feature, the application reads the file into a string and
+supplies the base definition explicitly.
+
+```rust
+# #[cfg(feature = "toml")]
+fn load_project(text: &str) -> Result<unison::naming::CompiledProfile, Box<dyn std::error::Error>> {
+    use unison::naming::{NamingProfile, profiles};
+    let project = NamingProfile::from_toml(text)?;
+    let parent = profiles::default().definition();
+    Ok(project.compile_with(std::slice::from_ref(parent))?)
+}
+```
+
+The example accepts `Bicep.L` and `Arm.L`, emits `Bicep.L` and keeps the
+parent's other rules. Load the selected profile once per project revision.
+A full copy can use `compile()` directly. Editing a project file requires
+reloading that file and analyzing the rigs again. The bundled copy changes
+when Unison is rebuilt. The library never searches the filesystem.
+
 ## Choose a convention for each rig
 
 A role identifies the same joint across profiles. For example, `upper_arm`
@@ -46,22 +85,25 @@ alias recognition. Use `profiles::literal()` on both for exact labels alone.
 
 | Function in `unison::naming::profiles` | Example | Scope |
 | --- | --- | --- |
-| `unison()` | `upper arm.L` | Canonical humanoid spellings |
-| `generic()` | `UpperArm.L` | ASCII case-insensitive, dot-separated sides |
-| `mixamo()` | `mixamorig:LeftArm` | Explicit namespace, English side prefix |
-| `rigify()` | `DEF-upper_arm.L` | Selected deform bones, reserves `MCH-` and `ORG-` |
-| `mmd()` | `左腕`, `右親指0` | Selected Japanese stems with ASCII indices and a zero-based thumb |
-| `literal()` | Any nonblank label | No role inference, side parsing or local chain guard |
+| [`unison()`](../profiles/default.toml) | `upper arm.L` | Canonical humanoid spellings |
+| [`generic()`](../profiles/generic.toml) | `UpperArm.L` | ASCII case-insensitive, dot-separated sides |
+| [`mixamo()`](../profiles/mixamo.toml) | `mixamorig:LeftArm` | Explicit namespace, English side prefix |
+| [`rigify()`](../profiles/rigify.toml) | `DEF-upper_arm.L` | Selected deform bones, reserves `MCH-` and `ORG-` |
+| [`mmd()`](../profiles/mmd.toml) | `左腕`, `右親指0` | Selected Japanese stems with ASCII indices and a zero-based thumb |
+| [`literal()`](../profiles/literal.toml) | Any nonblank label | No role inference, side parsing or local chain guard |
 | `legacy()` | `avatar:mixamorig:LeftArm` | Historical normalization followed by the Unison dictionary |
 
-The [shared dictionary](../profiles/humanoid.txt) lists the supported
-stems. These starting points cannot establish the anatomy of every rig.
+Each linked file lists its own stems, aliases and formats. These starting
+points cannot establish the anatomy of every rig.
 For example, Rigify spine numbering varies with spine subdivisions.
 Inspect the actual labels and rest skeleton. Adjust a clone of
 `profile.definition()` before compiling it. The legacy adapter's extra
 normalization is specific to that adapter. Its definition contains the
 output vocabulary only. Plain skeletons retain the full historical
 fallbacks for numbered necks, spines and arbitrary twist labels.
+The [compatibility import table](../profiles/compatibility/imports.toml)
+has a separate internal schema for historical aliases and precedence.
+Use the default profile above for editing.
 
 To compare conventions, pass a skeleton, a slice of profile references
 and a minimum number of recognized labels to `naming::detect`. Scores
@@ -76,7 +118,10 @@ The [Studio TOML example](../profiles/studio.toml) includes a custom wing,
 twist and hair strand. Enable the optional `toml` Cargo feature to decode
 text with `NamingProfile::from_toml(text)?`. Then call `compile()?`.
 The host supplies the text and owns storage, resource limits and selection.
-The Rust builder works with the default features.
+The Rust builder works with the default features. A standalone definition
+inherits omitted side markers, formats and case policy from the default.
+It starts with an empty vocabulary and no reservations. Use `extends` to
+inherit bone rules and reservations.
 
 - Set `version = 1` and a nonblank `name`. Unknown TOML fields fail decoding.
 - Set `extends` to a parent name and use `child.compile_with(&parents)?`.

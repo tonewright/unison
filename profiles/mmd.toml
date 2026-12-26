@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2026 stringwright
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Includes humanoid spellings adapted from Overtone f1d095b11, overtone-borrow/src/humanoid.rs.
+
+version = 1
+name = "mmd"
+ignore_ascii_case = false
+
+[side]
+left = "左"
+right = "右"
+
+[format]
+center = "{name}"
+sided = "{side}{name}"
+center_numbered = "{name} {index}"
+numbered = "{side}{name}{index}"
+
+[bones]
+hips = { name = "下半身", sided = false }
+spine_1 = { name = "上半身", sided = false, role = "spine", segment = 1 }
+spine_2 = { name = "上半身2", aliases = ["上半身２"], sided = false, role = "spine", segment = 2 }
+chest = { name = "上半身3", aliases = ["上半身３"], sided = false }
+neck = { name = "首", sided = false }
+head = { name = "頭", sided = false }
+clavicle = { name = "肩" }
+upper_arm = { name = "腕" }
+forearm = { name = "ひじ" }
+hand = { name = "手首" }
+thigh = { name = "足", aliases = ["足D"] }
+calf = { name = "ひざ", aliases = ["ひざD"] }
+foot = { name = "足首", aliases = ["足首D"] }
+toe = { name = "つま先", aliases = ["足先", "足先EX"] }
+thumb = { name = "親指", numbered = true, offset = 1 }
+index = { name = "人指", aliases = ["人差指"], numbered = true }
+middle = { name = "中指", numbered = true }
+ring = { name = "薬指", numbered = true }
+pinky = { name = "小指", numbered = true }
+upper_arm_twist = { name = "腕捩", numbered = true, twist_of = "upper_arm" }
+forearm_twist = { name = "手捩", numbered = true, twist_of = "forearm" }
+upper_arm_twist_4 = { name = "腕捩", role = "upper_arm_twist", segment = 4, twist_of = "upper_arm" }
+forearm_twist_4 = { name = "手捩", role = "forearm_twist", segment = 4, twist_of = "forearm" }

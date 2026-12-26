@@ -212,7 +212,8 @@ impl CompiledProfile {
             hints: HashMap::new(),
         };
         let p = &this.definition;
-        let (left, right) = p.side.as_ref().map_or(("L", "R"), |s| (&s.left, &s.right));
+        let markers = p.side.as_ref().expect("default side markers");
+        let (left, right) = (&markers.left, &markers.right);
 
         if invalid_text(left)
             || invalid_text(right)
@@ -230,25 +231,14 @@ impl CompiledProfile {
             .map(|s| this.fold(s).into_owned())
             .collect();
         let formats = [
-            p.format.center.as_deref().unwrap_or("{name}").to_owned(),
-            p.format
-                .sided
-                .as_deref()
-                .unwrap_or("{name}.{side}")
-                .to_owned(),
-            p.format
-                .center_numbered
-                .as_deref()
-                .unwrap_or("{name} {index}")
-                .to_owned(),
-            p.format
-                .numbered
-                .as_deref()
-                .unwrap_or("{name} {index}.{side}")
-                .to_owned(),
-        ];
+            &p.format.center,
+            &p.format.sided,
+            &p.format.center_numbered,
+            &p.format.numbered,
+        ]
+        .map(|field| field.clone().expect("default format"));
         for (i, text) in formats.iter().enumerate() {
-            pattern(text, "x", (i % 2 == 1).then_some("L"), i >= 2, 0)?;
+            pattern(text, "x", (i % 2 == 1).then_some(left.as_str()), i >= 2, 0)?;
         }
         let sides = [
             (Some(Side::Left), Some(left.to_owned())),

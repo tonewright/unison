@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 stringwright
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Includes humanoid spellings adapted from Overtone f1d095b11, overtone-borrow/src/humanoid.rs.
+
+version = 1
+name = "unison"
+ignore_ascii_case = false
+
+[side]
+left = "L"
+right = "R"
+
+[format]
+center = "{name}"
+sided = "{name}.{side}"
+center_numbered = "{name} {index}"
+numbered = "{name} {index}.{side}"
+
+[bones]
+hips = { name = "hips", sided = false }
+spine_1 = { name = "spine 1", sided = false, role = "spine", segment = 1 }
+spine_2 = { name = "spine 2", sided = false, role = "spine", segment = 2 }
+chest = { name = "chest", sided = false }
+neck = { name = "neck", sided = false }
+head = { name = "head", sided = false }
+clavicle = { name = "clavicle" }
+upper_arm = { name = "upper arm" }
+forearm = { name = "forearm" }
+hand = { name = "hand" }
+thigh = { name = "thigh" }
+calf = { name = "calf" }
+foot = { name = "foot" }
+toe = { name = "toe" }
+thumb = { name = "thumb", numbered = true }
+index = { name = "index", numbered = true }
+middle = { name = "middle", numbered = true }
+ring = { name = "ring", numbered = true }
+pinky = { name = "pinky", numbered = true }
+upper_arm_twist = { name = "upper arm twist", numbered = true, twist_of = "upper_arm" }
+forearm_twist = { name = "forearm twist", numbered = true, twist_of = "forearm" }

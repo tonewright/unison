@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 stringwright
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Includes humanoid spellings adapted from Overtone f1d095b11, overtone-borrow/src/humanoid.rs.
+
+version = 1
+name = "generic"
+ignore_ascii_case = true
+
+[side]
+left = "L"
+right = "R"
+
+[format]
+center = "{name}"
+sided = "{name}.{side}"
+center_numbered = "{name} {index}"
+numbered = "{name}{index}.{side}"
+
+[bones]
+hips = { name = "Hips", aliases = ["Pelvis"], sided = false }
+spine_1 = { name = "Spine", sided = false, role = "spine", segment = 1 }
+spine_2 = { name = "Spine1", sided = false, role = "spine", segment = 2 }
+chest = { name = "Chest", sided = false }
+neck = { name = "Neck", sided = false }
+head = { name = "Head", sided = false }
+clavicle = { name = "Clavicle", aliases = ["Shoulder"] }
+upper_arm = { name = "UpperArm", aliases = ["Arm", "Upper_Arm"] }
+forearm = { name = "Forearm", aliases = ["LowerArm", "Lower_Arm"] }
+hand = { name = "Hand", aliases = ["Wrist"] }
+thigh = { name = "Thigh", aliases = ["UpperLeg"] }
+calf = { name = "Calf", aliases = ["Shin", "LowerLeg"] }
+foot = { name = "Foot", aliases = ["Ankle"] }
+toe = { name = "Toe", aliases = ["ToeBase"] }
+thumb = { name = "Thumb", numbered = true }
+index = { name = "Index", numbered = true }
+middle = { name = "Middle", numbered = true }
+ring = { name = "Ring", numbered = true }
+pinky = { name = "Pinky", numbered = true }
+upper_arm_twist = { name = "UpperArmTwist", numbered = true, twist_of = "upper_arm" }
+forearm_twist = { name = "ForearmTwist", numbered = true, twist_of = "forearm" }

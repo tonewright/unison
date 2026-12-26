@@ -1,6 +1,6 @@
 # Dependencies
 
-The [library manifest](../Cargo.toml) pins the only default dependency,
+The [library manifest](../Cargo.toml) pins the only default runtime dependency,
 [Contour math](https://github.com/tonewright/contour/tree/bd59b3a6f84f0dcda20d31dd82c4e67c1fcaf96c/crates/math).
 Unison exposes its `Affine` as `unison::pose::Affine`. A second Git revision
 produces a distinct Rust type even if Cargo reports the same package version.
@@ -14,12 +14,13 @@ contour-math = { git = "https://github.com/tonewright/contour", rev = "bd59b3a6f
 
 Use the same URL and revision for other Contour crates. The
 [downstream compatibility check](downstream.md) is a separate Cargo workspace.
-It adds `contour-skin` for its tests. The default library build depends only on math.
+It adds `contour-skin` for its tests. The default library links only math.
 
-The development branch adds an optional `toml` feature. It uses Serde
-and the TOML parser for strict decoding of [profile text](NAMING.md).
-The lockfile includes these packages. The built-in profiles and Rust
-builder work without enabling the feature.
+The development branch uses the TOML parser at build time. The
+[build script](../build.rs) converts the shipped conventions into Rust
+expressions under Cargo's output directory. The optional `toml` feature
+links the parser and Serde to decode [project profiles](NAMING.md) at
+runtime. The verifier checks the normal and build graphs separately.
 
 ## Verify a dependency update
 

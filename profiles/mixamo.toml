@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: 2026 stringwright
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Includes humanoid spellings adapted from Overtone f1d095b11, overtone-borrow/src/humanoid.rs.
+
+version = 1
+name = "mixamo"
+ignore_ascii_case = false
+
+[side]
+left = "Left"
+right = "Right"
+
+[format]
+center = "mixamorig:{name}"
+sided = "mixamorig:{side}{name}"
+center_numbered = "{name} {index}"
+numbered = "mixamorig:{side}{name}{index}"
+
+[bones]
+hips = { name = "Hips", sided = false }
+spine_1 = { name = "Spine", sided = false, role = "spine", segment = 1 }
+spine_2 = { name = "Spine1", sided = false, role = "spine", segment = 2 }
+chest = { name = "Spine2", sided = false }
+neck = { name = "Neck", sided = false }
+head = { name = "Head", sided = false }
+clavicle = { name = "Shoulder" }
+upper_arm = { name = "Arm" }
+forearm = { name = "ForeArm" }
+hand = { name = "Hand" }
+thigh = { name = "UpLeg" }
+calf = { name = "Leg" }
+foot = { name = "Foot" }
+toe = { name = "ToeBase" }
+thumb = { name = "HandThumb", numbered = true }
+index = { name = "HandIndex", numbered = true }
+middle = { name = "HandMiddle", numbered = true }
+ring = { name = "HandRing", numbered = true }
+pinky = { name = "HandPinky", numbered = true }

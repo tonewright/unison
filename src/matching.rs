@@ -342,7 +342,7 @@ impl<'a> Matcher<'a> {
         // candidate allocation. A tool alias for a twist is indexed under
         // its canonical twist name, so it cannot pass the literal check.
         if source.naming.is_none()
-            && !name.contains(" twist ")
+            && !names::is_twist(name)
             && let [target] = self.indices(&Key::Legacy(Cow::Borrowed(name)))
             && self.target.bones()[*target].label() == Some(name)
         {
