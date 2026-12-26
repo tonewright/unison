@@ -127,6 +127,9 @@ impl std::error::Error for ChainError {}
 pub struct Chains<'a> {
     pub(crate) rig: &'a Skeleton,
     groups: Vec<Chain>,
+    // Position of each non-body row in its own group. Parent lookups stay
+    // constant-time even if members of several forks are interleaved.
+    slot: Vec<usize>,
 }
 
 impl<'a> Chains<'a> {
@@ -164,6 +167,7 @@ impl<'a> Chains<'a> {
 
         let mut anchors = vec![None; n];
         let mut owner: Vec<Option<usize>> = vec![None; n];
+        let mut slot = vec![0; n];
         let mut groups: Vec<Chain> = Vec::new();
         let mut shared = Vec::new();
         for &i in &rig.parent_first {
@@ -222,6 +226,7 @@ impl<'a> Chains<'a> {
                 groups.len() - 1
             });
             owner[i] = Some(group);
+            slot[i] = groups[group].members.len();
             groups[group].members.push(i);
             groups[group].mass += row.mass;
             shared[group] += row.shared;
@@ -241,7 +246,7 @@ impl<'a> Chains<'a> {
                 }
             }
         }
-        Ok(Self { rig, groups })
+        Ok(Self { rig, groups, slot })
     }
 
     /// Groups in traversal order. Use their original row indices for identity.

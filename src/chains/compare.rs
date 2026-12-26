@@ -1,6 +1,9 @@
 use super::{Chain, ChainError, Chains, Kind, Status};
 use crate::Skeleton;
+use std::cell::OnceCell;
 use std::collections::HashMap;
+mod paths;
+use paths::TargetPath;
 
 /// Choose whether to infer unnamed strands and place cloth.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -24,6 +27,8 @@ pub enum Comparison {
     Angle,
     /// Equally close joints along a chosen target path.
     Fraction,
+    /// The nearest joints differ across equally long target paths.
+    Path,
     /// Equally close target cloth joints.
     Cloth,
 }
@@ -43,7 +48,7 @@ pub enum Review {
     NotHanging,
     /// No target strictly closer than the supporting body joint.
     NearBody,
-    /// Fractional mapping is restricted to simple paths.
+    /// Reserved for an unsupported branch topology.
     Branch,
     /// Several equally good targets, sorted by original target index.
     Tie(Comparison, Vec<usize>),
@@ -65,7 +70,7 @@ pub enum Mapping {
     Swing {
         /// Selected target root.
         root: usize,
-        /// Links by normalized distance down the two paths.
+        /// Links for all source members by distance from their root.
         joints: Vec<Joint>,
     },
     /// Each cloth joint is compared independently.
@@ -121,27 +126,6 @@ fn angle(rig: &Skeleton, group: &Chain) -> Result<f64, Review> {
     Ok(x.atan2(y))
 }
 
-fn fractions(rig: &Skeleton, group: &Chain) -> Result<Vec<f64>, Review> {
-    let mut lengths = vec![0.];
-    let mut sum = 0.;
-    for pair in group.members.windows(2) {
-        if rig.bones()[pair[1]].parent != Some(pair[0]) {
-            return Err(Review::Branch);
-        }
-        sum = finite(sum + distance(head(rig, pair[0])?, head(rig, pair[1])?)?)?;
-        lengths.push(sum);
-    }
-    if lengths.len() > 1 {
-        if sum == 0. {
-            return Err(Review::Geometry);
-        }
-        for x in &mut lengths {
-            *x /= sum;
-        }
-    }
-    Ok(lengths)
-}
-
 #[derive(Default)]
 struct Best {
     score: Option<f64>,
@@ -172,7 +156,7 @@ impl Best {
 
 // Target joint fractions are nondecreasing. Include coincident heads and
 // both sides of a midpoint, without rescanning a long path for each joint.
-fn along(group: &Chain, path: &[f64], f: f64) -> Result<usize, Review> {
+fn along(members: &[usize], path: &[f64], f: f64) -> Result<usize, Review> {
     let pos = path.partition_point(|&x| x < f);
     let (left, right) = path.split_at(pos);
     let before = left.last().map_or(f64::INFINITY, |x| f - x);
@@ -180,7 +164,7 @@ fn along(group: &Chain, path: &[f64], f: f64) -> Result<usize, Review> {
     let gap = before.min(after);
     let start = left.partition_point(|x| f - x > gap);
     let end = pos + right.partition_point(|x| x - f <= gap);
-    match &group.members[start..end] {
+    match &members[start..end] {
         [joint] => Ok(*joint),
         tied => {
             let mut ids = tied.to_vec();
@@ -194,7 +178,7 @@ struct Candidate<'a> {
     group: &'a Chain,
     kind: Kind,
     angle: Result<f64, Review>,
-    path: Result<Vec<f64>, Review>,
+    path: OnceCell<Result<TargetPath, Review>>,
 }
 
 fn nearer(
@@ -260,12 +244,13 @@ fn infer(
 }
 
 fn swing(
-    source: &Skeleton,
+    source: &Chains<'_>,
     group: &Chain,
+    target: &Chains<'_>,
     targets: &[Candidate<'_>],
     kind: Kind,
 ) -> Result<Mapping, Review> {
-    let angle = angle(source, group)?;
+    let angle = angle(source.rig, group)?;
     let mut best = Best::default();
     for t in targets.iter().filter(|t| t.kind == kind) {
         let delta = (t.angle.clone()? - angle).abs();
@@ -276,17 +261,12 @@ fn swing(
         .iter()
         .find(|t| t.group.root == root)
         .ok_or(Review::NoTarget)?;
-    let path = chosen.path.as_ref().map_err(Clone::clone)?;
-    let joints = group
-        .members
-        .iter()
-        .copied()
-        .zip(fractions(source, group)?)
-        .map(|(source, f)| Joint {
-            source,
-            target: along(chosen.group, path, f),
-        })
-        .collect();
+    let path = chosen
+        .path
+        .get_or_init(|| TargetPath::new(target, chosen.group))
+        .as_ref()
+        .map_err(Clone::clone)?;
+    let joints = path.links(source, group)?;
     Ok(Mapping::Swing { root, joints })
 }
 
@@ -308,7 +288,7 @@ impl Chains<'_> {
                     group,
                     kind,
                     angle: angle(target.rig, group),
-                    path: fractions(target.rig, group),
+                    path: OnceCell::new(),
                 });
             }
         }
@@ -340,7 +320,7 @@ impl Chains<'_> {
                         .collect();
                     Ok(Mapping::Cloth(joints))
                 }
-                _ => swing(self.rig, group, targets, k),
+                _ => swing(self, group, target, targets, k),
             });
             out.push(Proposal {
                 root: group.root,

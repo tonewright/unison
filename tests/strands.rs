@@ -213,7 +213,7 @@ fn reject_flat_strands_unrelated_regions_and_nearby_helpers() {
 }
 
 #[test]
-fn missing_heads_and_nonpaths_are_reviewable() {
+fn missing_heads_and_invalid_thresholds_are_reviewable() {
     let src = fork(Unknown);
     let target = two_paths(Kind::Skirt);
     let a = rig(&src);
@@ -229,12 +229,6 @@ fn missing_heads_and_nonpaths_are_reviewable() {
     assert_eq!(
         source.suggest(&dest, Mode::Intake { min_drop: f64::NAN }),
         Err(ChainError::Limits)
-    );
-    let mut branch = fork(Strand(Kind::Skirt));
-    branch.push(joint(2, Strand(Kind::Skirt), 0.6, 0.3));
-    assert_eq!(
-        compare(&branch, &target, INTAKE)[0].mapping,
-        Err(Review::Branch)
     );
 }
 
