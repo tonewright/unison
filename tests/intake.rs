@@ -426,3 +426,138 @@ fn centering_averages_named_pairs_and_preserves_input_and_unknowns() {
     assert_eq!(aligned.bones()[3], a.bones()[3]);
     assert_eq!(a.bones()[0].rest.unwrap().head, [0., 0., 1.]);
 }
+
+const REACH: ReachRules = ReachRules {
+    max_ratio: 1.5,
+    min_displacement: 1e-4,
+    boundary: Some(1.),
+    fallback: Some(Kind::Hair),
+};
+fn falling(end: f64) -> [Row; 4] {
+    [
+        NECK,
+        HEAD,
+        ("a", Some(1), 0.25, 1.25, Unknown),
+        ("b", Some(2), 0.25, end, Unknown),
+    ]
+}
+const TARGET: [Row; 4] = [
+    NECK,
+    HEAD,
+    ("hair 1.1", Some(1), 0.25, 1.25, HAIR),
+    ("hair 1.2", Some(2), 0.25, 1., HAIR),
+];
+
+#[test]
+fn reach_is_independent_of_fallback_or_swing_links() {
+    let orphan = run(&falling(0.75), &[NECK, HEAD], &[]);
+    assert_eq!(
+        orphan.rows[2..],
+        [hit(1, Method::Ancestor(1)), hit(1, Method::Ancestor(1))]
+    );
+    let strand = &orphan.reach[0];
+    assert_eq!(strand.target, Ok(None));
+    assert_eq!(strand.assess(REACH), Ok(Assessment::Below(Kind::Hair)));
+    assert_eq!(
+        strand.assess(ReachRules {
+            fallback: None,
+            ..REACH
+        }),
+        Ok(Assessment::Unclassified)
+    );
+    assert_eq!(
+        strand.assess(ReachRules {
+            fallback: Some(Kind::Skirt),
+            boundary: None,
+            ..REACH
+        }),
+        Ok(Assessment::MissingBoundary(Kind::Skirt))
+    );
+    let linked = run(&falling(0.75), &TARGET, &[]);
+    assert_eq!(
+        linked.rows[2..],
+        [hit(2, Method::Swing), hit(3, Method::Swing)]
+    );
+    assert_eq!(linked.reach[0].target, Ok(Some((2, 0.25))));
+    assert_eq!(
+        linked.reach[0].assess(REACH),
+        Ok(Assessment::Long(Kind::Hair))
+    );
+}
+
+#[test]
+fn exact_ratio_landmark_and_offset_limits_do_not_trigger() {
+    for (end, target) in [(0.875, &TARGET[..]), (1., &TARGET[..2])] {
+        let r = run(&falling(end), target, &[]);
+        assert_eq!(r.reach[0].assess(REACH), Ok(Assessment::Within(Kind::Hair)));
+    }
+    let r = run(&falling(0.75), &TARGET[..2], &[]);
+    assert_eq!(
+        r.reach[0].assess(ReachRules {
+            min_displacement: 0.25,
+            ..REACH
+        }),
+        Ok(Assessment::Within(Kind::Hair))
+    );
+    assert!(
+        r.reach[0]
+            .assess(ReachRules {
+                boundary: Some(f64::NAN),
+                ..REACH
+            })
+            .is_err()
+    );
+    let up = run(&falling(1.75), &TARGET[..2], &[]);
+    assert_eq!(up.reach[0].assess(REACH), Ok(Assessment::Unclassified));
+}
+
+#[test]
+fn no_azimuth_required_without_a_target_and_no_fallback_on_ties() {
+    let src = [
+        NECK,
+        HEAD,
+        ("hair 1", Some(1), 0., 1.25, HAIR),
+        ("hair 2", Some(2), 0., 0.75, HAIR),
+    ];
+    let r = run(&src, &[NECK, HEAD], &[]);
+    assert_eq!(r.proposals[0].mapping, Err(Review::NoTarget));
+    assert_eq!(r.reach[0].assess(REACH), Ok(Assessment::Below(Kind::Hair)));
+    let ties = run(&falling(0.75), &[NECK, HEAD, TARGET[2], TARGET[2]], &[]);
+    assert!(matches!(
+        ties.reach[0].assess(REACH),
+        Ok(Assessment::Review(Review::Tie(Comparison::Angle, _)))
+    ));
+}
+
+#[test]
+fn structural_paths_include_blended_targets_and_all_longest_tips() {
+    let (b, mut t) = rig(&[
+        NECK,
+        HEAD,
+        TARGET[2],
+        TARGET[3],
+        ("hair 1.3", Some(3), 0.25, 0.75, HAIR),
+        ("hair 1.4", Some(2), 0.25, 0.75, HAIR),
+        ("hair 1.5", Some(2), 0.25, 1., HAIR),
+    ]);
+    for row in &mut t[2..] {
+        row.shared = 0.8;
+    }
+    let intake = Intake::new(&b, &t, RULES).unwrap();
+    let (group, shape) = intake.target().shapes().next().unwrap();
+    assert_eq!(group.status, unison::chains::Status::BodyHelper);
+    let s = shape.unwrap();
+    assert_eq!(s.run, 0.5);
+    assert_eq!(s.lowest, 0.75);
+    assert_eq!(s.tips().collect::<Vec<_>>(), [4, 5]);
+    assert_eq!(s.path(4), Some(vec![2, 3, 4]));
+    assert_eq!(s.path(5), Some(vec![2, 5]));
+    assert_eq!(s.path(6), None);
+    assert_eq!(
+        s.fractions().collect::<Vec<_>>(),
+        [(2, 0.), (3, 0.5), (4, 1.), (5, 1.), (6, 0.5)]
+    );
+    let (a, rows) = rig(&falling(0.75));
+    let r = intake.resolve(&a, &rows, &[]).unwrap();
+    assert_eq!(r.reach[0].target, Ok(None));
+}

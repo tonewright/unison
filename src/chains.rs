@@ -6,7 +6,7 @@
 
 use crate::Skeleton;
 mod compare;
-pub use compare::{Comparison, Joint, Mapping, Mode, Proposal, Review};
+pub use compare::{Comparison, Joint, Mapping, Mode, Proposal, Review, Shape};
 use std::fmt;
 
 /// A declared or inferred strand type.

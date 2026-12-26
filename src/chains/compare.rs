@@ -3,7 +3,9 @@ use crate::Skeleton;
 use std::cell::OnceCell;
 use std::collections::HashMap;
 mod paths;
+mod shape;
 use paths::TargetPath;
+pub use shape::Shape;
 
 /// Choose whether to infer unnamed strands and place cloth.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -230,6 +232,11 @@ fn swing(
     targets: &[Candidate<'_>],
     kind: Kind,
 ) -> Result<Mapping, Review> {
+    // A missing target needs no azimuth. A vertical orphan strand may
+    // still have meaningful reach below the attachment.
+    if !targets.iter().any(|t| t.kind == kind) {
+        return Err(Review::NoTarget);
+    }
     let angle = angle(source.rig, group)?;
     let mut best = Best::default();
     for t in targets.iter().filter(|t| t.kind == kind) {

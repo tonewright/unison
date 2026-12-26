@@ -10,7 +10,9 @@ use crate::chains::{
 use crate::{Choice, Gap, MatchError, Matcher, Outcome, Reason, Skeleton, Twists, names};
 use std::fmt;
 mod hierarchy;
+mod reach;
 pub use hierarchy::{Prepared, Vote, centered};
+pub use reach::{Assessment, Reach, ReachRules};
 
 /// Caller-selected thresholds. Both rigs must be in aligned metre space.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -128,6 +130,8 @@ pub struct Resolution {
     pub groups: Vec<Chain>,
     /// Offers for eligible groups, even if position won for some members.
     pub proposals: Vec<Proposal>,
+    /// One reach record per proposal, before any host decision to keep bones.
+    pub reach: Vec<Reach>,
 }
 
 fn anchor_match(row: &Outcome) -> Option<usize> {
@@ -431,10 +435,12 @@ impl<'a> Intake<'a> {
                 },
             };
         }
+        let reach = reach::measure(&analysis, target, &proposals);
         Ok(Resolution {
             rows: result,
             groups: analysis.groups,
             proposals,
+            reach,
         })
     }
 }

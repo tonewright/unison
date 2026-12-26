@@ -3,7 +3,7 @@
 
 use super::{Chain, Chains, Comparison, Joint, Review, distance, finite, head};
 
-fn parent(rig: &Chains<'_>, group: &Chain, i: usize) -> usize {
+pub(super) fn parent(rig: &Chains<'_>, group: &Chain, i: usize) -> usize {
     // All non-root members were admitted through a parent in this group.
     let p = rig.rig.bones()[group.members[i]]
         .parent
@@ -11,7 +11,7 @@ fn parent(rig: &Chains<'_>, group: &Chain, i: usize) -> usize {
     rig.slot[p]
 }
 
-fn lengths(rig: &Chains<'_>, group: &Chain) -> Result<(Vec<f64>, f64), Review> {
+pub(super) fn lengths(rig: &Chains<'_>, group: &Chain) -> Result<(Vec<f64>, f64), Review> {
     let mut depth = vec![0.; group.members.len()];
     let mut longest = 0_f64;
     for (i, &joint) in group.members.iter().enumerate().skip(1) {
