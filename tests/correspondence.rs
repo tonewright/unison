@@ -254,6 +254,72 @@ fn twist_prefers_its_word_in_radius_then_nearest_on_same_limb_only() {
 }
 
 #[test]
+fn unchanged_names_do_not_freeze_a_positional_twist_choice() {
+    let twist = "forearm twist 1.L";
+    let source = |bone| {
+        Skeleton::new(vec![
+            Bone {
+                parent: Some(1),
+                ..bone
+            },
+            Bone::named("forearm.L"),
+        ])
+        .unwrap()
+    };
+    let target = |x| {
+        Skeleton::new(vec![
+            at("forearm twist 2.L", 0.125),
+            at(twist, x),
+            at("forearm.L", 0.0),
+        ])
+        .unwrap()
+    };
+    let donor = source(at(twist, 0.25));
+    let nearest = Twists::Nearest {
+        same_name_within: 0.03125,
+    };
+    let limb = matched(2, Reason::Exact);
+    assert_eq!(
+        Matcher::new(&target(0.25))
+            .correspond(&donor, &[], nearest)
+            .unwrap(),
+        [matched(1, Reason::NearbyTwist), limb.clone()]
+    );
+
+    let changed = target(0.5);
+    let lookup = Matcher::new(&changed);
+    assert_eq!(
+        lookup.correspond(&donor, &[], nearest).unwrap(),
+        [matched(0, Reason::NearestOnLimb), limb.clone()]
+    );
+    let missing = source(Bone::named(twist));
+    for (mode, gap) in [(nearest, Gap::MissingHead), (Twists::Defer, Gap::Twist)] {
+        assert_eq!(
+            lookup.correspond(&missing, &[], mode).unwrap(),
+            [
+                Outcome::Unresolved {
+                    gap,
+                    ancestor: Some(1)
+                },
+                limb.clone()
+            ]
+        );
+    }
+    assert_eq!(
+        lookup.correspond(&missing, &[], Twists::Limb).unwrap(),
+        [matched(2, Reason::Limb), limb.clone()]
+    );
+    let pair = Pair {
+        source: 0,
+        target: 1,
+    };
+    assert_eq!(
+        lookup.correspond(&missing, &[pair], nearest).unwrap(),
+        [matched(1, Reason::Override), limb]
+    );
+}
+
+#[test]
 fn ties_and_missing_evidence_never_choose_by_order() {
     let source = Skeleton::new(vec![at("forearm twist 1.L", 0.)]).unwrap();
     let run = |bones| {
@@ -451,16 +517,41 @@ fn branch_evidence_narrows_ties_only_when_requested_and_supported() {
     .unwrap();
     let matcher = Matcher::new(&target);
     let tied = ambiguous(&[0, 1], Reason::Alias);
+    let digits = ambiguous(&[2, 3, 6], Reason::Exact);
+    let unknown = Outcome::Unresolved {
+        gap: Gap::NoCandidate,
+        ancestor: Some(3),
+    };
+    let arm = matched(4, Reason::Exact);
+    let baseline = [tied.clone(), digits.clone(), unknown.clone(), arm.clone()];
     assert_eq!(
-        matcher.correspond(&source, &[], Twists::Defer).unwrap()[0],
-        tied
+        matcher.correspond(&source, &[], Twists::Defer).unwrap(),
+        baseline
     );
     let matcher = matcher.with_hierarchy();
     let run =
         |choices: &[unison::Choice]| matcher.correspond(&source, choices, Twists::Defer).unwrap();
-    assert_eq!(run(&[])[0], matched(0, Reason::Hierarchy));
-    assert_eq!(run(&[])[1], ambiguous(&[2, 3], Reason::Hierarchy));
-    assert_eq!(run(&[Exclude(2)])[0], tied);
+    assert_eq!(
+        run(&[]),
+        [
+            matched(0, Reason::Hierarchy),
+            ambiguous(&[2, 3], Reason::Hierarchy),
+            unknown.clone(),
+            arm.clone(),
+        ]
+    );
+    assert_eq!(
+        run(&[Exclude(2)]),
+        [tied.clone(), digits, Outcome::Excluded, arm]
+    );
+    // A matched forearm in another component cannot supply branch evidence.
+    let mut detached = source.bones().to_vec();
+    detached[0].parent = None;
+    let detached = Skeleton::new(detached).unwrap();
+    assert_eq!(
+        matcher.correspond(&detached, &[], Twists::Defer).unwrap(),
+        baseline
+    );
     assert_eq!(
         run(&[Pair {
             source: 3,
@@ -472,8 +563,13 @@ fn branch_evidence_narrows_ties_only_when_requested_and_supported() {
         run(&[Pair {
             source: 3,
             target: 5
-        }])[1],
-        matched(6, Reason::Hierarchy)
+        }]),
+        [
+            matched(1, Reason::Hierarchy),
+            matched(6, Reason::Hierarchy),
+            unknown,
+            matched(5, Reason::Override),
+        ]
     );
     assert_eq!(
         run(&[Pair {
