@@ -48,12 +48,13 @@ fn rig(n: usize) -> Skeleton {
 
 fn report(n: usize, label: &str, times: &mut [Duration]) {
     times.sort_unstable();
+    let n_samples = times.len();
     println!(
         "{n} joints {label}, {} samples: median {:?}, p95 {:?}, p99 {:?}",
-        times.len(),
-        times[FRAMES / 2],
-        times[FRAMES * 95 / 100],
-        times[FRAMES * 99 / 100]
+        n_samples,
+        times[n_samples / 2],
+        times[n_samples * 95 / 100],
+        times[n_samples * 99 / 100]
     );
 }
 

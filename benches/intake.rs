@@ -1,9 +1,8 @@
 //! Run with cargo bench --bench intake. All joints miss by name and
 //! match by position. Compare spread along a single axis with target reuse.
-use std::{
-    hint::black_box,
-    time::{Duration, Instant},
-};
+mod support;
+use std::hint::black_box;
+use support::median;
 use unison::{
     Bone, Rest, Skeleton,
     chains::{Evidence, Limits, Role},
@@ -59,20 +58,11 @@ fn main() {
                     }
                 );
             }
-            let mut samples = [Duration::ZERO; 7];
             let reps = if n == 256 { 30 } else { 3 };
-            for t in &mut samples {
-                let start = Instant::now();
-                for _ in 0..reps {
-                    black_box(resolve());
-                }
-                *t = start.elapsed() / reps;
-            }
-            samples.sort_unstable();
-            println!(
-                "{n} joints on axis {axis}, median reused intake {:?}",
-                samples[3]
-            );
+            let elapsed = median(reps, || {
+                black_box(resolve());
+            });
+            println!("{n} joints on axis {axis}, median reused intake {elapsed:?}");
         }
     }
 }

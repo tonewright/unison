@@ -1,9 +1,8 @@
 //! Median time to compile a plan and to apply one frame. Synthetic inputs.
+mod support;
 use contour_math::{around, to_matrix};
-use std::{
-    hint::black_box,
-    time::{Duration, Instant},
-};
+use std::hint::black_box;
+use support::median;
 use unison::{
     Bone, Rest, Skeleton,
     pose::{Affine, Binding, Limb, Plan, Workspace},
@@ -24,18 +23,7 @@ fn rig(n: usize) -> Skeleton {
     )
     .unwrap()
 }
-fn median(n: u32, mut f: impl FnMut()) -> Duration {
-    let mut samples = [Duration::ZERO; 7];
-    for d in &mut samples {
-        let start = Instant::now();
-        for _ in 0..n {
-            f();
-        }
-        *d = start.elapsed() / n;
-    }
-    samples.sort_unstable();
-    samples[3]
-}
+
 fn reaches() {
     // Four disjoint limbs with helper descendants. A satisfied reach
     // should not replay descendants on account of a different limb.

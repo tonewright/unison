@@ -1,10 +1,9 @@
 //! Synthetic, exact-heavy direct correspondence. Run with cargo bench --bench preview.
 //! No fixture files or dependencies. Report medians without timing assertions.
 
-use std::{
-    hint::black_box,
-    time::{Duration, Instant},
-};
+mod support;
+use std::hint::black_box;
+use support::median;
 use unison::{Bone, Matcher, Skeleton, Twists};
 
 fn rig(target: bool) -> Skeleton {
@@ -23,19 +22,6 @@ fn rig(target: bool) -> Skeleton {
             .collect(),
     )
     .unwrap()
-}
-
-fn median(reps: u32, mut run: impl FnMut()) -> Duration {
-    let mut samples = [Duration::ZERO; 7];
-    for sample in &mut samples {
-        let start = Instant::now();
-        for _ in 0..reps {
-            run();
-        }
-        *sample = start.elapsed() / reps;
-    }
-    samples.sort_unstable();
-    samples[3]
 }
 
 fn main() {

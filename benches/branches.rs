@@ -1,8 +1,7 @@
 //! Time repeated weighted suggestions on synthetic forks with a shared trunk.
-use std::{
-    hint::black_box,
-    time::{Duration, Instant},
-};
+mod support;
+use std::hint::black_box;
+use support::median;
 use unison::{Bone, Rest, Skeleton, chains::*};
 
 fn fork(trunk: usize, tips: usize, tied: bool) -> Skeleton {
@@ -77,20 +76,10 @@ fn main() {
                 assert_eq!(*tip, Ok(n + 1));
             }
             let reps = 131072 / n as u32;
-            let mut times = [Duration::ZERO; 7];
-            for time in &mut times {
-                let start = Instant::now();
-                for _ in 0..reps {
-                    black_box(run());
-                }
-                *time = start.elapsed() / reps;
-            }
-            times.sort_unstable();
-            println!(
-                "trunk {n}, tips {}, tied {tied}, median {:?}",
-                n / 4,
-                times[3]
-            );
+            let elapsed = median(reps, || {
+                black_box(run());
+            });
+            println!("trunk {n}, tips {}, tied {tied}, median {elapsed:?}", n / 4);
         }
     }
 }
