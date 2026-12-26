@@ -757,3 +757,54 @@ fn shared_and_nested_reach_roots_are_rejected_in_either_order() {
         }
     }
 }
+
+#[test]
+fn relative_reach_transfers_extension_on_different_proportions_and_anchors() {
+    // Animate a right angle with translated shoulder. The receiver has
+    // different upper/lower proportions, a shoulder offset and uniform scale.
+    let target = line(3);
+    let bind = [Match(0), Match(1), Match(2)];
+    let now = [
+        Some(Affine::scaled(2., O)),
+        Some(Affine::scaled(2., O)),
+        Some(Affine {
+            m: Affine::scaled(2., O).m,
+            t: [-2., 2., 0.],
+        }),
+    ];
+    for (upper, lower) in [(0.23, 0.17), (1.3, 2.7), (0.9, 0.1)] {
+        let span = upper + lower;
+        let s = rig(&[
+            (None, Z),
+            (Some(0), [upper, 0., 1.]),
+            (Some(1), [span, 0., 1.]),
+        ]);
+        let make = || Plan::new(&s, &target, &bind, &[ARM]).unwrap();
+        let relative = make().with_reach_space(0, ReachSpace::Relative).unwrap();
+        let mut work = Workspace::default();
+        let out = relative.pose_into(&now, &mut work).unwrap();
+        let [root, mid, end] = [0, 1, 2].map(|i| out[i].apply(relative.pivots()[i]));
+        near(root, [0., 0., 2.]);
+        assert!((norm(sub(mid, root)) - upper * 2.).abs() < 1e-9);
+        assert!((norm(sub(end, mid)) - lower * 2.).abs() < 1e-9);
+        let min = (upper - lower).abs() * 2.;
+        let reach = span.max(min / 2f64.sqrt());
+        near(end, [reach, reach, 2.]);
+        let expected = if reach > span {
+            ReachStatus::Clamped
+        } else {
+            ReachStatus::Reached
+        };
+        assert_eq!(work.reaches(), [expected]);
+        assert_eq!(
+            make()
+                .with_reach_space(1, ReachSpace::Relative)
+                .unwrap_err(),
+            Error::Limb(1)
+        );
+        let mut missing = now;
+        missing[2] = None;
+        relative.pose_into(&missing, &mut work).unwrap();
+        assert_eq!(work.reaches(), [ReachStatus::Missing]);
+    }
+}

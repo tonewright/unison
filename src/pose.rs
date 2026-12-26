@@ -19,7 +19,7 @@ mod rest;
 pub use bind::{bindings, follow, limbs};
 pub use lean::Span;
 use reach::Goal;
-pub use reach::{Limb, ReachStatus};
+pub use reach::{Limb, ReachSpace, ReachStatus};
 pub use rest::{Alignment, Fit, align};
 
 /// A failed rig, binding or frame check. Indices always refer to original rows.
@@ -371,6 +371,17 @@ impl Plan {
             guides,
             lean_count,
         })
+    }
+
+    /// Choose how to transfer one limb, indexed in the original limb list.
+    /// For example use relative arm motion and absolute planted feet.
+    pub fn with_reach_space(mut self, limb: usize, space: ReachSpace) -> Result<Self, Error> {
+        let goal = self.goals.get_mut(limb).ok_or(Error::Limb(limb))?;
+        if space == ReachSpace::Relative && goal.origin.is_none() {
+            return Err(Error::TargetHead(goal.root));
+        }
+        goal.space = space;
+        Ok(self)
     }
 
     /// Preserve the first pose when both the middle and end are within

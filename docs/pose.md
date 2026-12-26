@@ -104,6 +104,15 @@ goals need correction. Overlapping reach subtrees are rejected. Inspect
 `Workspace::reaches()` after success for reached, clamped, missing or
 degenerate goals.
 
+Each limb defaults to `ReachSpace::Absolute`. To carry a gesture between
+different proportions, call `plan.with_reach_space(index, ReachSpace::Relative)?`
+with the limb's position in the input list. The vector from the animated
+target root to its endpoint is scaled by the ratio of the two posed
+limb lengths, then added to the source root. The same mapping supplies
+the pole. This mode needs the target root's rest head. Extreme length
+ratios may still clamp at the inner reach limit. Keep absolute mode for
+a hand or foot that must reach an existing point.
+
 For chains that share a root or have nested roots, let the host solve
 coupled constraints first. Pass the evaluated deltas to a plan without
 those reaches. The Blender fixture exercises this with two branches on a

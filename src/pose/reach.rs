@@ -17,6 +17,16 @@ pub struct Limb {
     pub end: usize,
 }
 
+/// Interpretation of a two-link reach request.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ReachSpace {
+    /// Reach the animated target position in common model coordinates.
+    #[default]
+    Absolute,
+    /// Transfer the root-to-end direction and fraction of full extension.
+    Relative,
+}
+
 /// Outcome of an optional positional constraint.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReachStatus {
@@ -34,7 +44,9 @@ pub enum ReachStatus {
 pub(super) struct Goal {
     pub limb: Limb,
     pub subtree: Vec<usize>,
-    root: usize,
+    pub(super) space: ReachSpace,
+    pub(super) origin: Option<Vec3>,
+    pub(super) root: usize,
     bend: usize,
     end: usize,
     pole: Vec3,
@@ -67,6 +79,8 @@ pub(super) fn compile(
         goals.push(Goal {
             limb,
             subtree: Vec::new(),
+            space: ReachSpace::Absolute,
+            origin: target.bones()[root].rest.map(|r| r.head),
             root,
             bend,
             end,
@@ -99,19 +113,35 @@ impl Goal {
         tolerance: f64,
     ) -> Result<Solution, Error> {
         use ReachStatus::*;
-        let (Some(_), Some(b), Some(e)) = (now[self.root], now[self.bend], now[self.end]) else {
+        let (Some(r), Some(b), Some(e)) = (now[self.root], now[self.bend], now[self.end]) else {
             return Ok((Missing, None));
         };
-        let goal = e.apply(self.goal);
-        let pole = b.apply(self.pole);
+        let mut goal = e.apply(self.goal);
+        let mut pole = b.apply(self.pole);
         let at = |i: usize| first[i].apply(joints[i]);
         let origin = at(self.limb.root);
         let mid = at(self.limb.middle);
         let tip = at(self.limb.end);
         let a = sub(mid, origin);
         let b = sub(tip, mid);
+        let (upper, lower) = (norm(a), norm(b));
+        let max = upper + lower;
+        if self.space == ReachSpace::Relative {
+            let from = r.apply(self.origin.ok_or(Error::TargetHead(self.root))?);
+            let first = norm(sub(pole, from));
+            let second = norm(sub(goal, pole));
+            if !(first + second).is_finite() {
+                return Err(Error::Geometry(self.limb.root));
+            }
+            if first.min(second) <= 1e-12 {
+                return Ok((Degenerate, None));
+            }
+            let ratio = max / (first + second);
+            goal = add(origin, scale(sub(goal, from), ratio));
+            pole = add(origin, scale(sub(pole, from), ratio));
+        }
         let toward = sub(goal, origin);
-        let (upper, lower, d) = (norm(a), norm(b), norm(toward));
+        let d = norm(toward);
         if ![upper, lower, d, norm(sub(pole, origin))]
             .iter()
             .all(|v| v.is_finite())
@@ -125,7 +155,6 @@ impl Goal {
             return Ok((Degenerate, None));
         }
         let min = (upper - lower).abs();
-        let max = upper + lower;
         let reach = d.clamp(min, max);
         let status = if d == reach { Reached } else { Clamped };
         // Near a straight limb, tiny positional noise can become a much
