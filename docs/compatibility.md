@@ -122,9 +122,13 @@ joints share boundaries. Sorted queries let the matcher walk common
 intervals once and binary search the remaining branches. Very broad ties
 can still require many output indices.
 
-**Next step** — Add an explicit target path choice by tip index. Validate
-it against the selected root, keep manual exclusions intact and test
-motion reference indices before a consumer uses the suggestions for posing.
+**Next for Blender** — Resolve the final target and evidence for each
+source joint. See the [intake audit](blender-intake.md) for the call path,
+synthetic comparisons and remaining work.
+
+**Before posing** — Add an explicit target path choice by tip index.
+Validate it against the selected root, keep manual exclusions intact and
+test motion reference indices.
 
 ## Reference checks
 
