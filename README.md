@@ -65,6 +65,12 @@ and common region IDs. Use `Mode::Declared` for known hair and skirts.
 Review proposals separately from direct matches before applying edits.
 See `tests/strands.rs` for a synthetic two-rig example.
 
+For branched hair and skirts, every source member participates. The target
+uses the longest complete path by rest length. Where equally long paths
+disagree, `Review::Tie(Comparison::Path, indices)` lists the possible target
+joints for that source row. Shared links remain available. See
+`tests/branches.rs` and the reference comparison in `docs/compatibility.md`.
+
 ## Boundaries
 
 | Owner | Responsibility |
@@ -89,9 +95,10 @@ cargo run --locked --offline --example consumers
 cargo clippy --locked --offline --all-targets -- -D warnings
 cargo fmt --check
 cargo bench --locked --offline --bench preview
+cargo bench --locked --offline --bench branches
 ```
 
-The benchmark times a synthetic 256-joint direct match with and without
-rig construction. It makes no timing assertions.
+The benchmarks measure a synthetic 256-joint direct match and weighted
+suggestions on large forks. Neither makes timing assertions.
 
 Licensed under GPL-3.0-or-later. See `LICENSE` for the full text.

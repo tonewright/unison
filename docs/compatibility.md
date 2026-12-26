@@ -78,8 +78,8 @@ its total mass. A low ratio qualifies a group for further checks. A high
 ratio indicates a body helper. This does not compute helper motion.
 
 Declared mode matches free hair and skirts by region, kind and circular
-angle around the anchor. It compares distances down each simple path as
-fractions of path length. Target fractions are searched by binary search.
+angle around the anchor. It compares distances along the hierarchy as
+fractions of the longest root-to-tip length in each group.
 Intake additionally requires an unknown group's lowest joint to descend
 more than the selected fraction of its straight-line displacement. At equal
 lowest heights even the shallowest slope must pass. The nearest eligible
@@ -88,17 +88,76 @@ body joint. Its kind determines how to proceed. Cloth compares each head
 separately against all eligible cloth in the same region using that same
 strict distance test.
 
-Ties across kinds, angles, fractions and cloth joints are reported for review.
-So are missing positions, undefined angles, zero-length multi-joint paths
-and branched swing paths. The current implementation does not invent a
+Ties across kinds, angles, paths, fractions and cloth joints are reported
+for review. So are missing positions, undefined angles and zero-length
+multi-joint groups. The current implementation does not invent a
 strand kind from a region with no target. It omits automatic root attachment,
 motion references, authoring new bones, simulation and transfer of weights.
 
-**Next step** — Test asymmetric weighted forks with unequal path lengths
-and equal longest paths before extending swing mapping beyond simple paths.
-Keep equal alternatives visible.
+## Asymmetric forks
+
+Sum three-dimensional edge lengths along actual parent links, starting at
+the strand root. A source branch ending halfway down the longest branch
+reaches only halfway down the target. Project each source distance once
+onto the target scale. This preserves the midpoint of target distances
+1 and 2 on a path of length 3, which rounding each fraction separately lost.
+A singleton contributes only the root at distance zero.
+
+Use the longest complete target paths. When several tie, find the nearest
+joint on **each** path, then take their union. An exact sample on one path
+cannot disqualify another equally long path. A single winner resolves the
+row. Several winners on a common segment give `Comparison::Fraction`.
+Disagreement across paths gives `Comparison::Path`. The latter is a new
+enum variant for consumers with exhaustive matches. Both report sorted
+target joint indices. The old `Review::Branch` remains reserved.
+These are per-joint alternatives. A caller selecting a coherent motion
+driver must still resolve the path as a whole. Length ties use equality
+of computed f64 values. Nearly equal measured lengths can still differ.
+
+The implementation counts deepest leaves in a reverse traversal. A shared
+trunk is stored once. On tied paths each joint covers an interval of
+source positions where it wins on at least one path. The interval ends at
+the midpoint toward the farthest eligible next distinct joint. Coincident
+joints share boundaries. Sorted queries let the matcher walk common
+intervals once and binary search the remaining branches. Very broad ties
+can still require many output indices.
+
+**Next step** — Add an explicit target path choice by tip index. Validate
+it against the selected root, keep manual exclusions intact and test
+motion reference indices before a consumer uses the suggestions for posing.
 
 ## Reference checks
+
+### Branched hair
+
+A temporary Rust harness called `paired()` and `taken()` from Overtone
+`f1d095b11` with its original chain, matching, skeleton and name code plus
+minimal in-memory support types and vector arithmetic. The
+[retained grid](../tests/branches.rs) varies the first two edge lengths
+independently from 1 to 3 eighths of a metre and both total lengths from
+4 to 6 eighths. It uses straight and forked sources, declared hair in
+both modes and unknown hair in intake. Each row below covers 162 cases.
+
+| Target selected by Overtone | Same unique link | Unison tie includes reference | Reference absent |
+| --- | ---: | ---: | ---: |
+| Unique longest path | 1,014 | 120 | 0 |
+| One of several longest paths | 246 | 888 | 0 |
+| Shorter path | 240 | 12 | 882 |
+
+Overtone's `chains::swinging` computes depths across the whole group, then
+walks to the immediate child with greatest depth at each fork. Equal steps
+keep the first child. A branch starting at 5/8 m and ending there can win
+over one starting at 2/8 m and continuing to 8/8 m. Unison follows the
+second branch in this case. All 882 differing links came from shorter
+reference paths. The comparison covers swing target indices only.
+
+A separate test enumerates every root-to-leaf path in 1,920 nondegenerate
+five-joint trees with parents preceding children and edge lengths of zero,
+one or two eighths. Integer distances provide an independent check of
+17,280 candidate sets. Other fixtures cover reordered indices, nested ties,
+direction reversals, three-dimensional bends and zero-length edges.
+
+### Weighted strands without target branching
 
 A temporary Rust harness called the original `paired()` and `taken()` from
 the pinned revision with its matching, skeleton, bone-name and chain code.
@@ -126,6 +185,26 @@ It compared target indices on synthetic inputs. It did not run either host.
 [The sweep test](../tests/twist_sweep.rs) retains the geometry and also checks
 the 16 midpoint cases. Unison reports both candidates at those midpoints.
 The reference picks the first minimum. The comparison radius is a test input.
+
+## Branch measurement
+
+The [fork benchmark](../benches/branches.rs) measures `suggest` on prepared
+analyses with a shared trunk and one source tip. One target tip is longer
+than the rest, or all tips tie. On the same Windows machine with Rust 1.95,
+three runs per build gave these ranges of seven-batch medians. The
+baseline is the first working branch implementation, not Overtone.
+
+| Trunk joints | Tips | Longest paths | 8d6639c | 99531e6 |
+| ---: | ---: | --- | ---: | ---: |
+| 4,096 | 1,024 | One | 696–726 µs | 347–388 µs |
+| 4,096 | 1,024 | All | 1.28–1.34 ms | 0.55–0.58 ms |
+| 32,768 | 8,192 | One | 8.42–8.58 ms | 4.57–5.45 ms |
+| 32,768 | 8,192 | All | 15.24–17.53 ms | 6.33–7.23 ms |
+
+The optimized version walks dense ordered queries once and allocates
+candidate lists only for ties. Timings exclude rig construction, weight
+analysis and host work. Repeated inputs with many tied source tips can
+produce much larger outputs than this fixture.
 
 ## Direct preview measurement
 
