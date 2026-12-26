@@ -3,7 +3,8 @@
 Unison is a standalone Rust library for matching rest skeletons in memory.
 It preserves bone indices and reports the evidence behind each decision.
 It can also distinguish free strands from body helpers and propose
-chain links. Retargeting remains future work.
+chain links. The optional intake resolver combines these decisions and
+measures how far strands extend. Retargeting remains future work.
 
 ## Match two rigs
 
@@ -71,6 +72,23 @@ disagree, `Review::Tie(Comparison::Path, indices)` lists the possible target
 joints for that source row. Shared links remain available. See
 `tests/branches.rs` and the reference comparison in `docs/compatibility.md`.
 
+## Resolve a foreign rig
+
+Build `intake::Intake::new(&target, &target_evidence, rules)` once per
+target revision. Use `resolve(&source, &source_evidence, &choices)` for a
+prepared rig. For disconnected imports, call `prepare` first, remap groups
+through `representatives()`, supply attachment votes and measure shared
+weight on the effective hierarchy. Both routes return a `Resolution` with
+one decision per source joint, the groups, proposals and strand reach.
+
+Use `Reach::assess` with host-supplied regional settings. A long strand
+can have good joint matches and still need attention. Use `Shape::tips`
+and `Shape::path` to inspect tied paths. Pass a `chains::PathChoice` to
+`resolve_with_paths` to select one complete path.
+
+See `examples/intake.rs` for a complete in-memory batch and
+`docs/blender-intake.md` for decision order and compatibility checks.
+
 ## Boundaries
 
 | Owner | Responsibility |
@@ -92,13 +110,15 @@ The crate uses the standard library only. Tests and examples use synthetic data.
 cargo build --locked --offline
 cargo test --locked --offline
 cargo run --locked --offline --example consumers
+cargo run --locked --offline --example intake
 cargo clippy --locked --offline --all-targets -- -D warnings
 cargo fmt --check
 cargo bench --locked --offline --bench preview
 cargo bench --locked --offline --bench branches
+cargo bench --locked --offline --bench intake
 ```
 
-The benchmarks measure a synthetic 256-joint direct match and weighted
-suggestions on large forks. Neither makes timing assertions.
+The benchmarks measure direct matching, weighted forks and positional
+intake on synthetic rigs. None makes timing assertions.
 
 Licensed under GPL-3.0-or-later. See `LICENSE` for the full text.

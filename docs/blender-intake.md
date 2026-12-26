@@ -1,6 +1,6 @@
-# What Blender intake needs from Unison
+# Blender intake with Unison
 
-Reviewed Maestro `1b50dbd`, Overtone `f897a6065` and Unison `0e8ae94`.
+Original audit of Maestro `1b50dbd`, Overtone `f897a6065` and Unison `0e8ae94`.
 The relevant Overtone take-in, Borrow, bone name and Blender session sources
 are unchanged from `f1d095b11`. This is a compatibility plan for native API 1.
 
@@ -27,68 +27,129 @@ analysis unless the group rides on a kept strand's attachment. A missing
 pair can also leave a group out of the weights Maestro passes to `under`.
 Comparing target indices alone misses these differences.
 
-## Three remaining pieces, in implementation order
+## Rust integration
 
-1. **Resolve one answer per original joint on prepared rigs.** Add an
-   opt-in Rust resolver alongside `Matcher::correspond` and `Chains::suggest`.
-   Derive chain boundaries from initial direct matches. For each row try
-   direct match, limb twist, nearby compatible head, swing, cloth and then
-   the closest source ancestor with its own answer. Compute each joint's
-   own answer once and propagate inherited results in parent order.
-   Preserve explicit choices, exclusions and ties. Return target or review,
-   method, distance where applicable and the source of inherited evidence.
-   Let the adapter translate methods into `Word`, `Chain` and `Nearest`.
-   Overtone counts close twists and positional matches as `Word`. Its
-   3 cm positional test skips originally unknown joints and compares body
-   versus non-body only. Keep the radius caller-supplied and test wrong-side
-   candidates and ties before enabling this rule.
-2. **Prepare the hierarchy without losing rows.** In `donor.rs::of_rig`
-   aliases collapse onto the shallowest representative. Parents and group
-   references follow it. Separately, Borrow's `matching.rs::matches`
-   reconnects matched roots through target ancestors and keeps one direct
-   holder per target. Support that as an optional view over stable indices.
-   Preserve default many-to-one matching. For loose roots accept weighted
-   votes from host geometry queries and resolve a shared ancestor where
-   possible. Recompute shared mass for changed anchors. Today's per-joint
-   totals cannot reconstruct those votes. Keep original heads alongside
-   any aligned analysis positions and original roles alongside inferred ones.
-3. **Expose reach for long and unmatched strands.** Extend the existing
-   anchor, region, members and weight status with path alternatives, member
-   distances, run length, lowest head and downward displacement of the mean
-   head. Borrow's `chains.rs::read` can infer a hanging strand's kind from
-   its region when no target exists. `Taken::outrun` flags a matched run
-   strictly over 1.5 times the target run or an unmatched hanging strand
-   below a body landmark. Let the host supply region conventions, landmarks
-   and cutoffs. Keep structural target paths available for panel analysis
-   even when weight sharing disqualifies them as free strands.
+The [working example](../examples/intake.rs) uses a detached strand, a
+duplicate head alias and a host vote. Keep all indices tied to the same
+two rig revisions. Only the Rust caller needs to know this API.
+
+1. Supply absolute metre-space heads, original roles and weight summaries.
+   Use `Role::Unknown` even for a nonblank local name if the host cannot
+   classify it. The adapter supplies the same region ID for corresponding
+   body attachments. Convert the host's named parents into validated indices.
+   For optional symmetric alignment, `intake::centered` returns a new rig.
+   It needs unique left/right pairs with measured heads. Keep the originals
+   for geometry and mark folded duplicates protected before centering.
+2. Build `Intake::new` once for a target revision and ruleset. It retains
+   name and side lookups, body and non-body coordinate indices and structural
+   groups. `target().shapes()` includes weightless and blended paths. Filter
+   by kind, status and region to suit the panel or free-strand query.
+3. For an already prepared rig, use `resolve`. This preserves many-to-one
+   correspondence. For imported rigs needing hierarchy repair, use `prepare`
+   and the procedure below. Both routes return decisions in source order.
+4. Inspect `Resolution::rows`, `groups`, `proposals` and `reach`. Propagate
+   review cases to the adapter. Keep the current host route for unresolved
+   cases until it supports joint review. API 1's `waits` asks the user to
+   choose a character and cannot represent a joint tie.
+
+### Optional hierarchy repair
+
+`prepare` folds automatic duplicate canonical labels onto the shallowest
+source, leaving local chain labels and manual choices independent. Use
+`representatives()` to aggregate each vertex's groups before measuring
+weights. A folded row has zero mass and mirrors its representative's
+decision. The source rig remains unchanged.
+
+For matched roots, find the nearest target ancestor with an eligible
+source holder in a different original tree and use the deepest such
+holder. Revalidate the whole proposed forest. Among several direct
+holders of one target, keep the shallowest after attachment. Explicit
+pairs take priority and can share a target. Equal source priorities
+return `Error::TiedSources`. Supply a choice or use the unmodified view.
+
+For unmatched roots, use the effective skeleton and `holders()` to compute
+votes outside Unison. Overtone measures the first weighted level below
+each loose root, finds the nearest vertex dominated by a matched holder
+outside that subtree and adds the donor weight to that holder's vote.
+`with_votes` prefers the deepest common ancestor of contributors, then a
+unique maximum total mass across disconnected trees. Votes refer to
+source rows. Cycles, invalid holders and tied maxima fail explicitly.
+
+Recompute shared masses after reparenting. `Prepared::evidence` asks for
+measurements against the new anchors. Combine weights first because the
+lesser of two totals can differ from a sum of per-group minima. Then
+call `Prepared::resolve` with the resulting evidence.
+
+### Decisions and reach
+
+Direct name matches and choices establish the chain boundaries. Twists
+and nearby heads are considered when resolving a row. A compatible nearby
+head must be in the same body versus non-body class. An explicitly
+opposite side is ineligible, a deliberate restriction beyond Overtone.
+Unknown source roles skip position even after strand inference. Next come
+swing or cloth proposals, then the closest source ancestor with its own
+answer. A tie, missing required measurement or exclusion stops fallback.
+
+| Winning method | Suggested API 1 category |
+| --- | --- |
+| Ordinary direct match, position, twist within the inclusive radius | Word |
+| More distant limb twist or inherited match | Nearest |
+| Swing, selected path or cloth | Chain |
+
+For a fork, select an eligible target root and one of its longest tips
+with `resolve_with_paths`. The choice overrides automatic angle and
+position rules on that group. Joint choices and exclusions are applied
+first. A masked or incompatible selection fails. Midpoints can still
+tie on a single path. `Issue::Chain(root)` points back to the proposal
+containing the detailed group or joint review.
+
+Call `Reach::assess` with settings for each record's region. A matched
+strand is long only when its run strictly exceeds the allowed multiple
+of the target run. For an unmatched hanging strand, compare its lowest
+head with a body landmark such as the neck or mid-thigh. A descending
+unknown group without a target can use a caller-supplied regional kind.
+This fallback changes the assessment only. A missing landmark, rejected
+shape or target tie remains distinguishable. Hosts decide what to keep.
 
 ## Synthetic checks
 
 A temporary Rust harness called Overtone's original `taken`, `hers` and
-`outrun` with minimal in-memory types and vector arithmetic. It compared
-Unison's nearest-twist matcher and intake suggestions. Both rigs started
-with neck and head at heights 1 and 1.25 m. Each added joint followed the
-previous one, with unit mass and zero shared mass.
+`outrun` at `5f98154e4` using minimal in-memory types and vector arithmetic.
+The compared modules were unchanged from the audited revision. Unison
+`399c8d0` agreed on all **1,488 target and reason pairs** and all **448
+sets of roots flagged by outrun**. The [retained grid](../tests/intake.rs)
+checks the same expectations offline. Both rigs start with neck and head
+at 1 and 1.25 m, with unit mass and zero shared mass.
 
-| Probe | Overtone | Unison today |
-| --- | --- | --- |
-| Add `neck 1` after head at 1.70 m, target has one neck | Head via ancestor, since neck already has a holder | Neck via segment fallback |
-| Add a body joint named `chest` 1 cm above neck | Neck by position, counted as Word | Unresolved with head hint |
-| Same point with unknown role | Head via ancestor | Unresolved with head hint |
-| Two declared hair joints coincident with differently numbered target hair | Both Word by position | Two swing proposals |
-| Same heads with unknown roles | Both Chain after inference | Same two swing proposals |
-| Unknown strand dropping 0.50 m from head height, 0.25 m to the side, no target strand | Inferred hair, both inherit head, root flagged by outrun | NoTarget |
-| Same strand against 0.25 m of target hair | Both Chain, root still flagged by outrun | Two swing links |
-| Left forearm twist 1 cm then 6 cm from the only left forearm | Same limb, Word then Nearest | NearestOnLimb twice |
+| Cases | What varied |
+| ---: | --- |
+| 144 | Declared and unknown two-joint strands, eight source and eight target runs in eighths of a metre, plus absent target strands |
+| 303 | Forearm twist, body and unknown joints at 101 offsets each, from −50 to 50 steps of 1/256 m |
+| 1 | A second neck competing for the original neck's structural slot |
 
-These are joint-level observations. The probes did not run Blender, mesh
-voting, strand creation or final weight handling. First retain these cases
-as resolver tests, adding threshold equality, ties, reordered parents and
-excluded ancestors. Before switching a host, compare group pairs, reason
-counts, kept groups, split shares and overhang vertices on synthetic inputs.
-No group should be both paired and split. API 1's `waits` asks the user to
-choose a source character. It cannot represent a joint tie. Keep unresolved
-differences on the existing host path until the adapter can surface them.
+The synthetic reference radius was 3 cm. The run multiplier was 1.5.
+Coincident declared hair resolved by position, while unknown hair at the
+same heads resolved by swing. A 0.50 m unknown strand over 0.25 m of
+target hair had two swing links and still exceeded reach.
+
+These checks exclude mesh voting, final weight processing, creation of
+bones and Blender execution. Other tests exercise votes, ties, thresholds
+and reordered parents. See the [fork comparison](compatibility.md) for
+intentional differences on asymmetric branches. Before any host switch,
+compare group pairs, reason counts, kept groups, split shares and overhang
+vertices on synthetic inputs. No group should be both paired and split.
+
+## Positional lookup measurement
+
+The [intake benchmark](../benches/intake.rs) gives every source a unique
+position hit and no name hit. A single Windows run compared seven-batch
+medians for 1,024 joints with target indices reused. On a horizontal line
+the original height-only scan took 41.37 ms. Choosing the narrowest of
+three per-axis ranges and caching sides took 0.65 ms. On a vertical line
+the same builds took 1.24 ms and 0.62 ms. A separate grid checks 1,372
+queries against a full 3D scan. Dense coincident points can still require
+a full scan and large tie lists. These timings exclude index construction
+and host work.
 
 ## Separate work to remove the Borrow dependency
 
@@ -101,7 +162,6 @@ matching alone leaves these responsibilities with their respective owners.
 | `weighed.rs`, `panels.rs`, `lib.rs` | Contour geometry, surface queries, weight projection, seams, influence selection and overhang processing under host policy. The API's `past` checks influence limits. |
 | `strands.rs`, `panels.rs` | Host strand budgets, panel grouping policy, thinning, extra bones, group splits and metadata. Legato owns secondary motion. Maestro applies edits. |
 
-One performance opportunity is to cache immutable target analysis per model
-revision. `answered` constructs `Onto::of` before selecting a route, including
+The host can cache immutable target analysis per model revision. `answered` constructs `Onto::of` before selecting a route, including
 face data unused by matching. Measure repeated `whose` calls before and after
 any host change. Keep source-dependent masks per request.

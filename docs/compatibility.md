@@ -8,7 +8,7 @@ Use only synthetic rigs. No host migration, file reader, FFI layer or executable
 
 | Reference | What crosses the boundary |
 | --- | --- |
-| borrow/skeleton, Onto | Joint names, parents and absolute rest frames. Leave meshes, face indices, neck rings and donor centring out. |
+| borrow/skeleton, Onto | Joint names, parents and absolute rest frames. Optional symmetric analysis heads. Leave meshes, face indices and neck rings out. |
 | borrow/humanoid, matching, stated | Preserve sided tool aliases and the distinction between ordinary names and locally numbered twists or chains. Resolve author statements into index choices before the call. |
 | borrow/paired | Borrow changes parents, chooses a holder per target and computes swings. Intake additionally reads unnamed strands on a copy, lays cloth and resolves fallbacks in hers. Keep a reusable correspondence separate from both policies. |
 | take-in/donor, whose, strands | Preserve source rows even where intake folds aliases. Hosts choose the source, handle group provenance, palette ambiguity and manual picks, and decide what to do with long strands. |
@@ -24,7 +24,7 @@ Maestro's native session can build a `Skeleton` per rig revision from its existi
 typed buffers. Keep row order, resolve parents to row indices and convert each
 absolute affine frame into a head and optional basis. The layout follows
 Contour's f64 vector and row matrix conventions. Arrays suffice here because
-the only positional comparison is Euclidean distance. Leave matrix conversion,
+the spatial tests use distances, offsets and angles. Leave matrix conversion,
 inversion and skinning with the caller and Contour. Validation checks finiteness,
 parent bounds and cycles. It accepts singular bases, multiple roots and empty rigs.
 
@@ -39,7 +39,7 @@ Borrow can call the same Rust API independently. Group the matched source rows
 by target before selecting motion drivers. The example deliberately leaves
 ambiguous, deferred and excluded rows out of those groups.
 
-## Compatibility limits
+## Direct matcher limits
 
 | Case | Current rule |
 | --- | --- |
@@ -51,8 +51,9 @@ ambiguous, deferred and excluded rows out of those groups.
 | Chains | Face, hair, skirt and cloth labels have local numbering. Explicit choices can map them. `unnamed_chains()` reports only blank terminal paths, stopping at a fork or named joint. Overtone's unnamed category also covers unknown labels. |
 | Hierarchy | A matched ancestor is a hint. There is no automatic inheritance, root attachment, deepest-holder search or weighted vote. |
 
-The host retains character selection and the same-skeleton decision. Unison does
-not yet centre rigs, infer a general match from proximity or compute retargeting transforms.
+The host retains character selection and the same-skeleton decision. The
+separate intake API provides centering, proximity, inheritance and
+attachment. Retargeting transforms remain future work.
 The host supplies all thresholds. See Overtone's TAKEN-IN, TOOL-SKELETONS,
 STATED-GROUPS, HAND-RENAMES, ONE-SKELETON, LAID-CLOTH and OWN-STRANDS decisions.
 
@@ -90,9 +91,9 @@ strict distance test.
 
 Ties across kinds, angles, paths, fractions and cloth joints are reported
 for review. So are missing positions, undefined angles and zero-length
-multi-joint groups. The current implementation does not invent a
-strand kind from a region with no target. It omits automatic root attachment,
-motion references, authoring new bones, simulation and transfer of weights.
+multi-joint groups. `Reach::assess` can apply a caller's regional fallback to
+a descending unknown group with no target. Motion references, authoring
+new bones, simulation and transfer of weights are outside this pass.
 
 ## Asymmetric forks
 
@@ -122,13 +123,11 @@ joints share boundaries. Sorted queries let the matcher walk common
 intervals once and binary search the remaining branches. Very broad ties
 can still require many output indices.
 
-**Next for Blender** — Resolve the final target and evidence for each
-source joint. See the [intake audit](blender-intake.md) for the call path,
-synthetic comparisons and remaining work.
-
-**Before posing** — Add an explicit target path choice by tip index.
-Validate it against the selected root, keep manual exclusions intact and
-test motion reference indices.
+Use `Chains::suggest_with_paths` or `Intake::resolve_with_paths` to choose
+a target root and longest tip per eligible source group. A stale selection
+returns `ChainError::Path`, a new variant for exhaustive matches.
+See the [intake guide](blender-intake.md) for final decisions and checks.
+Pose consumers will still need validated bend reference indices.
 
 ## Reference checks
 
@@ -232,6 +231,12 @@ Each run used seven batches, 500 calls per batch with construction and
 does not measure weighted comparison, a host workflow or build time.
 
 ## Provenance
+
+The intake resolver, hierarchy preparation and reach rules adapt
+`overtone-take-in/src/donor.rs` and `overtone-borrow/src/{paired,matching,skeleton,chains}.rs`
+under `runtime/overtone/src/core` at the same Overtone revision below.
+Copyright 2026 stringwright, GPL-3.0-or-later. The implementation uses
+stable indices, host-supplied votes and explicit reviews for ties.
 
 `src/names.rs` adapts the tool alias rows, side parsing and digit handling from
 `runtime/overtone/src/core/overtone-borrow/src/humanoid.rs` at Overtone
