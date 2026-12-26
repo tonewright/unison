@@ -7,7 +7,8 @@ import bpy
 import numpy as np
 
 from fixture import (
-    FRAMES, HOLDOUT, ORIGINAL, SHORT_LOWER, SHORT_UPPER, TIMES, evaluate, vertices,
+    ELBOW_PEAK, FRAMES, HOLDOUT, ORIGINAL, SCALE_MODES, SHORT_LOWER, SHORT_UPPER, TIMES,
+    evaluate, reach_margin, vertices,
 )
 
 
@@ -36,6 +37,17 @@ class Errors:
             print(f"{metric}: {self.count[metric]} comparisons, maximum {worst:.8g} at {sample} {joint}")
 
 
+def local_pose(rig, pb):
+    return rig.convert_space(pose_bone=pb, matrix=pb.matrix, from_space="POSE", to_space="LOCAL")
+
+
+def check_rotation(rig, pb):
+    q = local_pose(rig, pb).to_quaternion()
+    control = pb.constraints[0].target
+    assert abs(q.dot(control.rotation_euler.to_quaternion())) > 0.99999
+    assert abs(q.dot(pb.rotation_quaternion)) < 0.99
+
+
 def check_controls(t, target, graph):
     """Prove that the fractional keys affect the evaluated pose after reopening."""
     hips = target.pose.bones["hips"]
@@ -47,16 +59,19 @@ def check_controls(t, target, graph):
             assert constraint.is_valid and abs(constraint.influence - expected) < 1e-6
     if t == 25.5:
         control = bpy.data.objects["Motion control"].evaluated_get(graph)
-        # Compare with channel values before constraints to catch stale evaluation.
-        for pb in (hips, chest):
-            local = target.convert_space(pose_bone=pb, matrix=pb.matrix, from_space="POSE", to_space="LOCAL")
-            if pb == hips:
-                assert (local.translation - control.location).length < 1e-5
-                assert (local.translation - pb.location).length > 0.05
-            else:
-                q = local.to_quaternion()
-                assert abs(q.dot(control.rotation_euler.to_quaternion())) > 0.99999
-                assert abs(q.dot(pb.rotation_quaternion)) < 0.99
+        translation = local_pose(target, hips).translation
+        assert (translation - control.location).length < 1e-5
+        assert (translation - hips.location).length > 0.05
+        check_rotation(target, chest)
+    if t in ELBOW_PEAK.values():
+        for side, peak in ELBOW_PEAK.items():
+            pb = target.pose.bones["forearm." + side]
+            active = t == peak
+            constraint = pb.constraints[0]
+            assert constraint.is_valid and constraint.influence == float(active)
+            assert (reach_margin(target.pose.bones, side) < 0) == active
+            if active:
+                check_rotation(target, pb)
     if t == 1 or t == 25:
         hand = target.pose.bones["hand.L"]
         distance = (hand.head - hand.bone.head_local).length
@@ -153,6 +168,24 @@ def check_playback(errors, rig, row, previous, graph, bound):
     bound.check(errors, graph, world, row)
 
 
+def check_inheritance(graph, size):
+    """Ensure alternative modes actually change the channels needed for the same pose."""
+    direct = bpy.data.objects["Direct"].evaluated_get(graph).pose.bones
+    for name in ("Reach", "Short"):
+        rig = bpy.data.objects[name].evaluated_get(graph)
+        bones = rig.pose.bones
+        for key, mode in SCALE_MODES.items():
+            assert bones[key].bone.inherit_scale == mode
+            expected = size if mode in ("NONE", "NONE_LEGACY") else 1.0
+            assert max(abs(x - expected) for x in bones[key].scale) < 2e-5
+        assert not bones["elbow.R"].bone.use_inherit_rotation
+        assert not bones["hips"].bone.use_local_location
+        assert (bones["hips"].location - direct["hips"].location).length > 0.01
+        if name == "Reach":
+            q = bones["elbow.R"].rotation_quaternion
+            assert abs(q.dot(direct["elbow.R"].rotation_quaternion)) < 0.95
+
+
 def check_curves(rig):
     """Check persisted key times independently of how the action was built."""
     animation = rig.animation_data
@@ -184,6 +217,7 @@ def verify(predictions):
             assert turns["hips"][0][0] < -0.99
         if t == 65:
             assert turns["hips"].col[0].length > 1.05
+            check_inheritance(graph, turns["hips"].col[0].length)
         playback = held if t in HOLDOUT else refined
         if t in FRAMES:
             playback = baked

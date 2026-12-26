@@ -1,6 +1,7 @@
 """Synthetic rigs, motion and sampling conventions shared by the Blender stages."""
 
 import math
+from bisect import bisect_left
 
 import bpy
 from mathutils import Quaternion, Vector
@@ -14,6 +15,18 @@ BAKE_TIMES = TIMES[::2]
 HOLDOUT = frozenset(TIMES[1::2])
 SHORT_UPPER = 0.27
 SHORT_LOWER = 0.24
+SIDES = ("L", "R")
+# The left elbow leads into the first bend. The right stays bent later.
+ELBOW_PEAK = {"L": 10.5, "R": 39.5}
+# Direct retains Blender defaults. Reach and Short must reconstruct the
+# same absolute motion through different local channel conventions.
+SCALE_MODES = {
+    "arm.L": "NONE",
+    "arm.R": "AVERAGE",
+    "elbow.L": "FIX_SHEAR",
+    "elbow.R": "ALIGNED",
+    "wrist.R": "NONE_LEGACY",
+}
 RIGS = ("Target", "Direct", "Reach", "Short")
 ALIASES = {"upper arm": "arm", "forearm": "elbow", "hand": "wrist", "calf": "knee", "foot": "ankle"}
 ORIGINAL = {v: k for k, v in ALIASES.items()}
@@ -31,34 +44,53 @@ def evaluate(time):
     return bpy.context.evaluated_depsgraph_get()
 
 
-def reach_margin(bones):
-    """Signed distance past full reach. Both sides have symmetric flexion."""
-    span = (bones["hand.L"].head - bones["upper arm.L"].head).length
+def reach_margin(bones, side):
+    """Signed wrist distance past the short arm's full reach."""
+    span = (bones["hand." + side].head - bones["upper arm." + side].head).length
     scale = bones["hips"].matrix.col[0].to_3d().length
     return span - (SHORT_UPPER + SHORT_LOWER) * scale
 
 
 def refinement(target, margins):
-    """Locate reach transitions without consulting the held-out samples."""
-    for start, end in zip(BAKE_TIMES, BAKE_TIMES[1:]):
-        a, b = margins[start], margins[end]
-        if (a < 0) == (b < 0):
-            continue
-        # Interpolate the zero, then correct it with one Blender evaluation.
-        slope = (b - a) / (end - start)
-        crossing = start - a / slope
-        assert crossing not in HOLDOUT
-        crossing -= reach_margin(target.evaluated_get(evaluate(crossing)).pose.bones) / slope
+    """Refine both sides independently, merging coincident transition windows."""
+    centers = set()
+    for side, samples in margins.items():
+        for start, end in zip(BAKE_TIMES, BAKE_TIMES[1:]):
+            a, b = samples[start], samples[end]
+            if (a < 0) == (b < 0):
+                continue
+            # Interpolate the zero, then correct with one fresh evaluation.
+            slope = (b - a) / (end - start)
+            crossing = start - a / slope
+            if crossing in HOLDOUT:
+                crossing += 1 / 1024
+            bones = target.evaluated_get(evaluate(crossing)).pose.bones
+            crossing -= reach_margin(bones, side) / slope
+            direction = 1 if b < 0 else -1
+            # Keep the transition even if rounding lands exactly on a
+            # held-out time. Move one tick toward extension in that case.
+            tick = 1 / 8192
+            straight = direction * math.floor(direction * crossing / tick) * tick
+            if straight in HOLDOUT:
+                straight -= direction * tick
+            centers.add((straight, direction))
 
-        # Round toward the straight side. Blender can merge keys within
-        # 0.01 frames. Keep that clearance from the quarter-frame grid.
-        direction = 1 if b < 0 else -1
-        center = direction * math.floor(direction * crossing * 1024) / 1024
-        # Cover the next quarter frame at 1/64 frame spacing.
-        for i in range(17):
+    # Prefer the last straight pose, then cover the next quarter frame on
+    # the bent side. Leave room for Blender's key merging on curve updates.
+    centers = sorted(centers)
+    extra = []
+    # Widen the spacing away from extension as the bend smooths out.
+    for i in (*range(9), *range(10, 17, 2), *range(20, 33, 4), 40, 48, 56, 64):
+        for center, direction in centers:
             t = center + direction * i / 64
-            if abs(t - round(t * 4) / 4) > 0.01 and t not in HOLDOUT:
-                yield t
+            if t in HOLDOUT or not FRAMES[0] <= t <= FRAMES[-1]:
+                continue
+            if abs(t - round(t * 4) / 4) <= 0.01:
+                continue
+            pos = bisect_left(extra, t - 0.01)
+            if pos == len(extra) or extra[pos] > t + 0.01:
+                extra.insert(pos, t)
+    return extra
 
 
 def continuous(q, previous):
@@ -147,6 +179,11 @@ def armature(index, name):
         parent = key
     bpy.ops.object.mode_set(mode="OBJECT")
     rig.select_set(False)
+    if name in ("Reach", "Short"):
+        for key, mode in SCALE_MODES.items():
+            data.bones[key].inherit_scale = mode
+        data.bones["elbow.R"].use_inherit_rotation = False
+        data.bones["hips"].use_local_location = False
     place(rig, index)
     return rig
 
@@ -239,15 +276,25 @@ def animate(rig):
             pb.keyframe_insert("rotation_quaternion", frame=frame)
 
 
+def local_constraint(rig, bone, kind, control):
+    """Drive a local bone channel from a world-space control."""
+    constraint = rig.pose.bones[bone].constraints.new(kind)
+    constraint.target = control
+    constraint.target_space = "WORLD"
+    constraint.owner_space = "LOCAL"
+    return constraint
+
+
+def influence(constraint, frame, weight):
+    constraint.influence = weight
+    constraint.keyframe_insert("influence", frame=frame)
+
+
 def constrain(rig):
     """Drive local channels from an animated empty with fractional influence keys."""
     control = empty("Motion control")
-    hips = rig.pose.bones["hips"].constraints.new("COPY_LOCATION")
-    chest = rig.pose.bones["chest"].constraints.new("COPY_ROTATION")
-    for constraint in (hips, chest):
-        constraint.target = control
-        constraint.target_space = "WORLD"
-        constraint.owner_space = "LOCAL"
+    hips = local_constraint(rig, "hips", "COPY_LOCATION", control)
+    chest = local_constraint(rig, "chest", "COPY_ROTATION", control)
     for frame, weight in [(1, 0), (12.5, 0.35), (25.5, 1), (49, 0), (68.5, 1), (97, 0)]:
         u = math.tau * (frame - 1) / 96
         control.location = (0.14 * math.sin(u), 0.09 * math.cos(u), 0.06)
@@ -255,8 +302,14 @@ def constrain(rig):
         control.keyframe_insert("location", frame=frame)
         control.keyframe_insert("rotation_euler", frame=frame)
         for constraint in (hips, chest):
-            constraint.influence = weight
-            constraint.keyframe_insert("influence", frame=frame)
+            influence(constraint, frame, weight)
+
+    for side, peak in ELBOW_PEAK.items():
+        control = empty("Elbow control." + side)
+        control.rotation_euler.x = 1.65 if side == "L" else -1.65
+        elbow = local_constraint(rig, "forearm." + side, "COPY_ROTATION", control)
+        for t, weight in ((peak - 9, 0), (peak, 1), (peak + 9, 0)):
+            influence(elbow, t, weight)
 
 
 def vertices(mesh):

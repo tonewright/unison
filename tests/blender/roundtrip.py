@@ -12,7 +12,7 @@ from mathutils import Matrix, Quaternion
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
 from fixture import (
-    BAKE_TIMES, FRAMES, HOLDOUT, RIGS, TIMES,
+    BAKE_TIMES, FRAMES, HOLDOUT, RIGS, SIDES, TIMES,
     build, continuous, evaluate, reach_margin, refinement, vertices,
 )
 from verify import verify
@@ -48,13 +48,14 @@ def write_motion(target, filename, times, *, refine=False):
     """Evaluate the base grid once and add extra samples near IK transitions."""
     names = [b.name for b in target.data.bones]
     rows = {}
-    margins = {}
+    margins = {side: {} for side in SIDES}
 
     def sample(t):
         bones = target.evaluated_get(evaluate(t)).pose.bones
         rows[t] = "\t".join(numbers(bones[name].matrix) for name in names)
-        if refine and t not in HOLDOUT:
-            margins[t] = reach_margin(bones)
+        if refine and t in BAKE_TIMES:
+            for side in SIDES:
+                margins[side][t] = reach_margin(bones, side)
 
     for t in times:
         sample(t)
