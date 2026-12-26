@@ -7,6 +7,7 @@ import bpy
 from mathutils import Quaternion, Vector
 
 FRAMES = range(1, 482)
+KEY_STEP = 8
 WHOLE = frozenset(FRAMES)
 # Exact dyadic sample times survive Blender's single-precision curve storage.
 SAMPLES_PER_FRAME = 8
@@ -25,6 +26,7 @@ TRANSITION_TICK = 1 / 8192
 KEY_CLEARANCE = 0.01
 # The left elbow leads into the first bend. The right stays bent later.
 ELBOW_PEAK = {"L": 10.5, "R": 39.5}
+ELBOW_RAMP = 9
 # Direct retains Blender defaults. Reach and Short must reconstruct the
 # same absolute motion through different local channel conventions.
 SCALE_MODES = {
@@ -86,23 +88,36 @@ def refinement(target, margins):
 
 
 def transition_times(centers):
-    """Keep the closest samples first when the two arms' windows overlap."""
+    """Prioritize samples closest to reach transitions over endpoint refinement."""
     extra = []
+
+    def insert(t):
+        if t in HOLDOUT or not FRAMES[0] <= t <= FRAMES[-1]:
+            return
+        # Blender can merge nearby curve keys on update.
+        if abs(t - round(t * 4) / 4) <= KEY_CLEARANCE:
+            return
+        pos = bisect_left(extra, t - KEY_CLEARANCE)
+        if pos == len(extra) or extra[pos] > t + KEY_CLEARANCE:
+            extra.insert(pos, t)
+
     # Start at 1/64 frame spacing, doubling at 1/8, 1/4 and 1/2 frame.
     offsets = list(range(9))
     for stride in (2, 4, 8):
         offsets.extend(stride * i for i in range(5, 9))
     for offset in offsets:
         for center, direction in centers:
-            t = center + direction * offset / 64
-            if t in HOLDOUT or not FRAMES[0] <= t <= FRAMES[-1]:
-                continue
-            # Blender can merge nearby curve keys on update.
-            if abs(t - round(t * 4) / 4) <= KEY_CLEARANCE:
-                continue
-            pos = bisect_left(extra, t - KEY_CLEARANCE)
-            if pos == len(extra) or extra[pos] > t + KEY_CLEARANCE:
-                extra.insert(pos, t)
+            insert(center + direction * offset / 64)
+
+    # Easing affects the entire first and last authored intervals.
+    for i in range(1, KEY_STEP * 16, 2):
+        insert(FRAMES[0] + i / 16)
+        insert(FRAMES[-1] - i / 16)
+    # Copy Rotation eases in and out at the ends of each influence ramp.
+    for peak in ELBOW_PEAK.values():
+        for i in range(1, 16, 2):
+            insert(peak - ELBOW_RAMP + i / 16)
+            insert(peak + ELBOW_RAMP - i / 16)
     return extra
 
 
@@ -125,7 +140,7 @@ def place(rig, index):
     """Introduce world shear through rotated children of non-uniform parents."""
     parent = empty(rig.name + " carrier")
     parent.scale = (-1.04 if rig.name == "Reach" else 1.04, 0.85, 1.07)
-    for frame in FRAMES[::8]:
+    for frame in FRAMES[::KEY_STEP]:
         u = math.tau * (frame - 1) / 48 + index
         parent.location = ((index - 1.5) * 2.3, 0.12 * math.cos(u), 0.05 * math.sin(u))
         parent.rotation_euler = (0.07 * math.cos(u), 0, 0.22 * math.sin(u))
@@ -206,7 +221,7 @@ def armature(index, name):
 def bend_channels(rig):
     """Author identical local B-Bone controls on each rig's matching head."""
     pb = rig.pose.bones[BEND]
-    for frame in FRAMES[::8]:
+    for frame in FRAMES[::KEY_STEP]:
         phase = math.tau * (frame - 1) / 48
         pb.bbone_curveinx = 0.055 * math.sin(phase)
         pb.bbone_curveoutz = 0.04 * math.sin(2 * phase)
@@ -217,7 +232,8 @@ def bend_channels(rig):
 
 def ring_weights(bone, ring):
     """Exercise one through four real influences, plus B-Bone segment blending."""
-    if ring or not bone.parent:
+    mixed = ring == 0 or (bone.name == BEND and ring == 1)
+    if not mixed or not bone.parent:
         return [(bone.name, 1.0)]
     base = bone.name.partition(".")[0]
     if base in ("wrist", "ankle"):
@@ -226,7 +242,8 @@ def ring_weights(bone, ring):
         weights = (0.625, 0.25, 0.125)
     else:
         weights = (0.75, 0.25)
-    return [(b.name, w) for b, w in zip([bone, *bone.parent_recursive], weights)]
+    chain = [bone, *bone.parent_recursive][:len(weights)]
+    return [(b.name, w) for b, w in zip(chain, weights, strict=True)]
 
 
 def skin(rig, color):
@@ -285,7 +302,7 @@ def skin(rig, color):
 
 def animate(rig):
     previous = {}
-    for frame in FRAMES[::8]:
+    for frame in FRAMES[::KEY_STEP]:
         turning = frame > 49
         u = math.tau * (frame - (49 if turning else 1)) / 48
         for pb in rig.pose.bones:
@@ -353,7 +370,7 @@ def constrain(rig):
         control = empty("Elbow control." + side)
         control.rotation_euler.x = 1.65 if side == "L" else -1.65
         elbow = local_constraint(rig, "forearm." + side, "COPY_ROTATION", control)
-        for t, weight in ((peak - 9, 0), (peak, 1), (peak + 9, 0)):
+        for t, weight in ((peak - ELBOW_RAMP, 0), (peak, 1), (peak + ELBOW_RAMP, 0)):
             influence(elbow, t, weight)
 
 
@@ -395,7 +412,7 @@ def fork():
 
     for side, sign in (("L", 1), ("R", -1)):
         goal = empty("Fork goal." + side)
-        for t in FRAMES[::8]:
+        for t in FRAMES[::KEY_STEP]:
             u = math.tau * (t - 1) / 64 + sign
             goal.location = rig.location + Vector((0.32 * sign + 0.08 * math.sin(u), 0,
                                                    0.54 + 0.09 * math.cos(u)))

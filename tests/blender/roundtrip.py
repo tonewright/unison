@@ -44,27 +44,31 @@ def export_rig(name):
             print(bone.name, p, numbers(bone.matrix_local), *mass[i], sep="\t", file=file)
 
 
-def write_motion(target, filename, times, *, refine=False):
-    """Evaluate the base grid once and add extra samples near IK transitions."""
-    names = [b.name for b in target.data.bones]
-    rows = {}
+def write_pose(file, rig, graph, t):
+    bones = rig.evaluated_get(graph).pose.bones
+    print(t, *(numbers(bones[b.name].matrix) for b in rig.data.bones), sep="\t", file=file)
+    return bones
+
+
+def write_motion(target, fork):
+    """Stream both constrained rigs from a single graph evaluation per time."""
     margins = {side: {} for side in ELBOW_PEAK}
+    with (
+        (DIR / "motion.tsv").open("w", encoding="utf8") as main,
+        (DIR / "fork-motion.tsv").open("w", encoding="utf8") as branches,
+    ):
+        def sample(t):
+            graph = evaluate(t)
+            write_pose(branches, fork, graph, t)
+            return write_pose(main, target, graph, t)
 
-    def sample(t):
-        bones = target.evaluated_get(evaluate(t)).pose.bones
-        rows[t] = "\t".join(numbers(bones[name].matrix) for name in names)
-        if refine and t not in HOLDOUT:
-            for side, samples in margins.items():
-                samples[t] = reach_margin(bones, side)
-
-    for t in times:
-        sample(t)
-    if refine:
+        for t in TIMES:
+            bones = sample(t)
+            if t not in HOLDOUT:
+                for side, samples in margins.items():
+                    samples[t] = reach_margin(bones, side)
         for t in refinement(target, margins):
             sample(t)
-    with (DIR / filename).open("w", encoding="utf8") as file:
-        for t in sorted(rows):
-            print(t, rows[t], sep="\t", file=file)
 
 
 def export_inheritance(rig):
@@ -91,11 +95,11 @@ def capture():
         export_rig(name)
     # Partial rotation constraints on a sheared object can produce real
     # shear in pose space. Retain one such frame as a negative control.
-    write_motion(target, "sheared.tsv", (12.5,))
+    with (DIR / "sheared.tsv").open("w", encoding="utf8") as file:
+        write_pose(file, target, evaluate(12.5), 12.5)
     target.parent.scale = (1.1,) * 3
     target.scale = (0.9,) * 3
-    write_motion(target, "motion.tsv", TIMES, refine=True)
-    write_motion(bpy.data.objects["Fork"], "fork-motion.tsv", TIMES)
+    write_motion(target, bpy.data.objects["Fork"])
     evaluate(FRAMES[0])
     bpy.ops.wm.save_as_mainfile(filepath=str(DIR / "input.blend"))
 
@@ -112,16 +116,13 @@ def read_delta(name, *, baking=False):
     """Match each returned column to the name exported for its source row."""
     rows = (DIR / (name + ".tsv")).read_text(encoding="utf8").splitlines()
     names = [row.split("\t", 1)[0] for row in rows]
-    result = {}
     with (DIR / (name + ".pose")).open(encoding="utf8") as file:
         for line in file:
             stamp, *columns = line.split("\t")
             t = float(stamp)
             if baking and t in HOLDOUT:
                 continue
-            result[t] = dict(zip(names, map(matrix, columns), strict=True))
-    assert set(BAKE_TIMES if baking else TIMES) <= result.keys()
-    return result
+            yield t, dict(zip(names, map(matrix, columns), strict=True))
 
 
 def local_samples(bone, deltas):
@@ -169,8 +170,12 @@ def linear_keys(channel, times, anchors):
     return coords
 
 
-def bake_action(rig, deltas):
+def bake_action(rig):
     """Bulk-write linear action curves using the retained local samples."""
+    # Rust writes in reverse for streaming verification. Bake one rig
+    # at a time in forward order for quaternion continuity.
+    deltas = dict(reversed(list(read_delta(rig.name, baking=True))))
+    assert set(BAKE_TIMES) <= deltas.keys()
     action = bpy.data.actions.new(rig.name + " motion")
     slot = action.slots.new(id_type="OBJECT", name=rig.name)
     strip = action.layers.new("Motion").strips.new(type="KEYFRAME")
@@ -204,7 +209,7 @@ def bake_action(rig, deltas):
 def bake():
     bpy.ops.wm.open_mainfile(filepath=str(DIR / "input.blend"), load_ui=False)
     for name in (*RIGS[1:], "Follow"):
-        bake_action(bpy.data.objects[name], read_delta(name, baking=True))
+        bake_action(bpy.data.objects[name])
     bpy.context.scene.frame_set(17)
     for area in bpy.context.screen.areas:
         if area.type == "VIEW_3D":

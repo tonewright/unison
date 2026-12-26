@@ -139,11 +139,12 @@ cargo bench --locked --offline --bench intake
 cargo bench --locked --offline --bench pose
 ```
 
-An [optional Blender round trip](docs/blender-test.md) builds synthetic
-rigs with independently timed elbows, exercises six scale inheritance
-modes and checks the reopened actions at integer and fractional frames.
-It verifies both linear and Preserve Volume skinning in world space under
-moving, scaled and mirrored parents. It requires a local Blender executable.
+The [optional Blender round trip](docs/blender-test.md) needs a local
+Blender executable. It reopens 481 frames of synthetic animation and
+checks fractional playback, six scale inheritance modes, asymmetric
+constraints and a fork with two IK chains sharing one joint. It compares
+linear and Preserve Volume skinning on four-segment B-Bones and vertices
+with up to four bone influences under moving, scaled and mirrored parents.
 
 The benchmarks measure direct matching, weighted forks, positional
 intake and pose evaluation on synthetic rigs. None makes timing assertions.

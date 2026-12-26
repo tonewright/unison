@@ -11,7 +11,8 @@ cargo test --release --locked --offline --test blender -- --ignored --nocapture
 
 [The Rust test](../tests/blender.rs) prints a fresh directory under
 `target/`. Open its `Unison.blend` and play the timeline. Frame 1 starts
-a bend and reach. Frame 49 starts a full turn with uniform scaling.
+a bend and reach. Frames 49 through 481 cover nine full turns with
+uniform scaling. The lower pair follows a separate 64-frame cycle.
 Each stage runs in a separate background process with factory startup
 and automatic script execution disabled. All test files are synthetic.
 
@@ -21,6 +22,22 @@ and automatic script execution disabled. All test files are synthetic.
 | Direct | Matched turns, two forearm twists and a shorter hair chain |
 | Reach | Same proportions with two-link IK on both arms and both legs |
 | Short | IK with arms angled down at rest and reduced from 60 to 51 cm |
+
+## Overlapping chains
+
+Below the four bipeds, Fork has two IK constraints with independently
+animated goals. The left and right branches share a stem. At frame 9 the
+test mutes each constraint in turn and requires the stem tip to move by
+more than 10 mm each time. Follow has the same rest skeleton and no
+constraints. Blender solves Fork and Unison transfers that evaluated pose
+to Follow. The checker compares all five matrices with the live rig and
+the reopened action at every timestamp.
+
+Each two-link goal also compiles separately in Unison. Compiling both
+together must return `Error::Limb(1)` in either order. The
+[Rust tests](../tests/pose.rs) also check nested roots. A host that needs
+both branches to retain contact after a proportion change still needs a
+coupled solve.
 
 ## Coordinates and constraints
 
@@ -80,7 +97,11 @@ in isolation, a referenced nonuniform parent still fails frame validation.
 [The Blender adapter](../tests/blender/roundtrip.py) uses one timestamp
 per row in both directions. It evaluates a quarter-frame grid and reserves
 the odd eighths for validation. A separate set of samples resolves the
-rapid change of elbow angle near full extension.
+rapid change of elbow angle near full extension. Capture streams both
+rigs from the same dependency graph evaluation at each sample. Rust
+sorts the appended samples and writes the results in reverse time order.
+The adapter bakes one rig at a time in forward order. Verification streams
+the four receivers together, keeping only the current set of solved poses.
 
 1. Find each arm's crossings of its reach limit independently. Interpolate
    the signed wrist distance, then correct the estimate with one fresh
@@ -90,10 +111,14 @@ rapid change of elbow angle near full extension.
    Merge overlapping windows and leave 0.01 frames of clearance from
    existing keys. Closer keys merged during Blender curve updates. The
    test checks key counts after each update.
-3. Convert the solved absolute pose of each joint and its parent with
+3. Add odd sixteenths across the first and last eight-frame key intervals
+   and the first and last frame of each elbow influence ramp. Keep the
+   transition samples when the windows overlap. On this clip the extra
+   samples reduced the worst held-out skin error from 0.827 to 0.426 mm.
+4. Convert the solved absolute pose of each joint and its parent with
    `Bone.convert_local_to_pose`. Keep consecutive quaternions on the same
    hemisphere. Write complete linear curves in bulk.
-4. Replace a nearly flat component with one midrange key if every sample
+5. Replace a nearly flat component with one midrange key if every sample
    is within `5e-7` of it. Keep integer samples on changing channels.
    Split each interval at the largest sampled error until the local
    component error is at most `6e-5`. Verify that the saved curves contain
@@ -116,42 +141,55 @@ and Preserve Volume on Reach and Short. The checker creates the opposite
 variant in the verification process only. Neither skinning algorithm is
 part of the Rust library.
 
-The linear reference blends the Rust matrices with the vertex weights.
-The nonlinear reference extracts the shared positive scale, aligns
-quaternion signs and blends the rigid motion as dual quaternions. Both
-references use the mesh bind transform and the evaluated armature world
-matrix. Their predictions are compared to Blender's deformed vertices
-transformed by the evaluated mesh world matrix. Vertices with a single
-influence must agree across the two modifiers within 0.02 mm. Vertices
-with mixed weights must demonstrate a difference above 1 mm somewhere on
-each rig. The largest observed difference between modes was 15.68 mm.
+Each biped receiver has 360 vertices. The checker verifies that 48 have
+three real bone groups and 32 have four. The head is a four-segment
+B-Bone with straight mapping. Nine rings cover the five segment joints
+and four midpoints. The first midpoint combines a split B-Bone weight
+with two ordinary bones. At frame 9 the middle joint must bend at least
+10 mm away from the straight axis.
 
-Blender 4.5.9 LTS and 5.1.2 each checked 49,419 bone matrices and
-1,581,408 vertex positions across three receivers and two skinning modes.
-The table rounds up the worst errors across both versions. Position limits
-apply to joints and both sets of vertices. Positions use Euclidean distance.
+Blender authors matching curve and roll controls on all four heads.
+The checker projects each bind point onto the rest axis and divides the
+head weight between neighboring segment joints. It computes the local
+deformation once per sample from **Target's** segment matrices and
+combines it with each receiver's Rust head delta. This checks the baked
+receivers against the live target. Unison transfers the bone transform.
+The host supplies the B-Bone channels.
+
+The linear reference blends matrices. The nonlinear reference removes
+the common positive scale, aligns quaternion signs with the largest
+weight and blends rigid motion as dual quaternions. Both references
+predict world positions using the mesh bind transform and armature world
+matrix. The checker compares these with evaluated Blender mesh positions
+in world space. A single effective transform must give the same result
+in both modes within 0.02 mm. Each of the two-, three- and four-group
+sets must show a difference above 1 mm on each rig. Peak separation
+reached 80.74 mm with four groups.
+
+Blender 4.5.9 LTS and 5.1.2 each checked 269,266 playback matrices across
+four receivers and 9,380,880 vertex positions across the three bipeds and
+two skinning modes. The table rounds up the worst biped errors across both
+versions. Position limits apply to joints and both sets of vertices.
+Positions use Euclidean distance. Follow uses the same matrix limits.
 
 | Samples per rig | Joint (mm) | Linear (mm) | Preserve Volume (mm) | Position limit (mm) | Matrix component limit |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 97 integer frames | 0.0057 | 0.0062 | 0.0075 | 0.02 | 0.00002 |
-| 386 fractional bake samples | 0.195 | 0.207 | 0.207 | 0.5 | 0.001 |
-| 384 held-out eighths | 0.758 | 0.842 | 0.842 | 1 | 0.003 |
+| 481 integer frames | 0.0058 | 0.0063 | 0.0075 | 0.02 | 0.00002 |
+| 1,942 fractional bake samples | 0.207 | 0.234 | 0.234 | 0.5 | 0.001 |
+| 1,920 held-out eighths | 0.380 | 0.426 | 0.426 | 0.5 | 0.002 |
 
-The fresh solves use a separate tolerance of `2e-5` metres or per matrix
-component. Reach reported 15 out-of-range requests near full extension.
-With `with_reach_tolerance(1e-5)`, all 16,473 Reach transforms agreed
-with Direct at Blender precision. Short clamped 720 of 3,468 requests.
-A constrained forearm at frame 16.875 exposed a bias in estimating uniform
-scale from a single axis. The [Rust regression](../tests/pose.rs) rotates
+Fresh solves use a separate tolerance of `2e-5` metres or per matrix
+component. Reach reported 81 out-of-range requests near full extension.
+With `with_reach_tolerance(1e-5)`, all 82,517 Reach transforms agreed
+with Direct at Blender precision. Short clamped 4,117 of 17,372 requests.
+A constrained forearm at frame 16.875 previously exposed a bias in
+estimating uniform scale from a single axis. The Rust regression rotates
 the same perturbation through all three axes and checks both sides of
 the acceptance threshold.
 
-Collapsing numerical noise and splitting curves at the worst local error
-reduced the same animation from 72,785 to 44,787 scalar keys. A dense bake
-of every candidate would use 275,310 keys. The checker reads coordinates
-in bulk and reuses the weights shared by each ring of vertices.
-
-These limits apply to the sampled times. They give no continuous-time
-guarantee near singularities. The nonlinear reference assumes one or two
-influences per vertex and a common uniform scale. Per-bone nonuniform
-motion, segmented B-Bones and production assets remain outside this test.
+Across four actions, curve reduction retained 233,493 of 1,502,260
+candidate scalar transform keys. These counts exclude separately authored
+B-Bone controls. The limits apply to the sampled times. They give no
+continuous-time guarantee near singularities. Curved rest mapping,
+different B-Bone handles or segment counts, nonuniform bone scale during
+playback and production assets remain outside this test.

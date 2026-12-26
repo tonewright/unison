@@ -3,7 +3,7 @@
 import bpy
 import numpy as np
 
-from fixture import BEND, SEGMENTS, vertices
+from fixture import BEND, RING_SIZE, SEGMENTS, vertices
 
 
 def positions(mesh):
@@ -25,10 +25,39 @@ def translation_from_dual(q, d):
     return 2 * (q[:, :1] * d[:, 1:] - d[:, :1] * q[:, 1:] + np.cross(q[:, 1:], d[:, 1:]))
 
 
+def split_segments(weights, bind, bone, counts):
+    """Distribute the final group between neighboring joints on the rest Y axis."""
+    assert bone.bbone_segments == SEGMENTS and bone.bbone_mapping_mode == "STRAIGHT"
+    local = bind @ np.asarray(bone.matrix_local.inverted()).T
+    along = np.clip(local[:, 1] / bone.length * SEGMENTS, 0, SEGMENTS)
+    factors = np.maximum(0, 1 - abs(along[:, None] - np.arange(SEGMENTS + 1)))
+    # Suppress float noise at joint boundaries on the synthetic rings.
+    split = weights[:, -1:] * np.round(factors, 5)
+    assert ((counts == 3) & (np.count_nonzero(split, axis=1) == 2)).sum() == RING_SIZE
+    return np.column_stack((weights[:, :-1], split))
+
+
+class Segments:
+    """Map the animated target's segment joints back to the common rest frame."""
+
+    def __init__(self, bone):
+        self.rest = bone.bone.matrix_local.copy()
+        inverse = self.rest.inverted()
+        self.bind = [bone.bbone_segment_matrix(i, rest=True).inverted() @ inverse
+                     for i in range(SEGMENTS + 1)]
+
+    def deltas(self, bone, t):
+        joints = [bone.bbone_segment_matrix(i, rest=False) for i in range(SEGMENTS + 1)]
+        if t == 9:
+            middle = joints[SEGMENTS // 2].translation
+            assert np.hypot(middle.x, middle.z) > 0.01
+        return [self.rest @ joint @ bind for joint, bind in zip(joints, self.bind, strict=True)]
+
+
 class Skin:
     """Compare two modifiers on the same weights and local bind coordinates."""
 
-    def __init__(self, mesh):
+    def __init__(self, mesh, rest):
         # The second object exists only in this verification process.
         other = mesh.copy()
         bpy.context.collection.objects.link(other)
@@ -45,17 +74,13 @@ class Skin:
             for name, weight in row:
                 weights[i, indices[name]] = weight
         assert np.allclose(weights.sum(axis=1), 1.0)
-        assert set(np.count_nonzero(weights, axis=1)) == {1, 2, 3, 4}
+        counts = np.count_nonzero(weights, axis=1)
+        assert set(counts) == {1, 2, 3, 4}
+        assert (counts == 3).sum() == 6 * RING_SIZE
+        assert (counts == 4).sum() == 4 * RING_SIZE
         bone = mesh.parent.data.bones[BEND]
-        assert bone.bbone_segments == SEGMENTS and bone.bbone_mapping_mode == "STRAIGHT"
-        self.rest = bone.matrix_local.copy()
-        self.inverse = self.rest.inverted()
-        local = self.bind @ np.asarray(self.inverse).T
-        along = np.clip(local[:, 1] / bone.length * SEGMENTS, 0, SEGMENTS)
-        factors = np.maximum(0, 1 - abs(along[:, None] - np.arange(SEGMENTS + 1)))
-        # Suppress float noise at joint boundaries on the synthetic rings.
-        factors = np.round(factors, 5)
-        weights = np.column_stack((weights[:, :-1], weights[:, -1:] * factors))
+        assert bone.matrix_local == rest
+        weights = split_segments(weights, self.bind, bone, counts)
         assert np.allclose(weights.sum(axis=1), 1.0)
         # All eight vertices on each ring share a blend.
         self.weights, ids = np.unique(weights, axis=0, return_inverse=True)
@@ -63,7 +88,8 @@ class Skin:
         self.reference = self.weights.argmax(axis=1)
         self.mixed = (weights > 0).sum(axis=1) > 1
         assert self.mixed.any() and not self.mixed.all()
-        self.max_separation = 0.0
+        self.masks = {n: counts == n for n in (2, 3, 4)}
+        self.peaks = dict.fromkeys(self.masks, 0.0)
 
     def nonlinear(self, matrices, deltas):
         """All fixture bones share one positive scale in armature space."""
@@ -85,13 +111,9 @@ class Skin:
         rotated = v + 2 * np.cross(axis, np.cross(axis, v) + w * v)
         return np.column_stack((rotated + offset[self.ids], self.bind[:, 3]))
 
-    def check(self, errors, graph, world, row, bend):
+    def check(self, errors, graph, world, row, segments):
         matrices = [row[key] for key in self.groups]
-        posed = row[BEND] @ self.rest
-        for i in range(SEGMENTS + 1):
-            segment = bend.bbone_segment_matrix(i, rest=False)
-            rest = bend.bbone_segment_matrix(i, rest=True)
-            matrices.append(posed @ segment @ rest.inverted() @ self.inverse)
+        matrices.extend(row[BEND] @ delta for delta in segments)
         deltas = np.array(matrices)
         blended = (self.weights @ deltas.reshape(-1, 16)).reshape(-1, 4, 4)
         linear = (blended[self.ids] @ self.bind[..., None]).squeeze(-1)
@@ -112,4 +134,5 @@ class Skin:
         # same mode. A single influence should yield identical deformation.
         difference = np.linalg.norm(measured[1] - measured[0], axis=1)
         assert difference[~self.mixed].max() < 2e-5, errors.sample
-        self.max_separation = max(self.max_separation, difference[self.mixed].max())
+        for n, mask in self.masks.items():
+            self.peaks[n] = max(self.peaks[n], difference[mask].max())

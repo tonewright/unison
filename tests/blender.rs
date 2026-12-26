@@ -5,7 +5,7 @@
 use contour_math::{Affine, Vec3, column, norm};
 use std::{
     env, fs,
-    io::{BufWriter, Write},
+    io::{BufRead, BufReader, BufWriter, Write},
     path::Path,
     process::Command,
     time::Instant,
@@ -130,11 +130,12 @@ struct Sample {
 }
 
 fn motion(path: &Path, target: &Fixture) -> Vec<Sample> {
-    let input = fs::read_to_string(path).unwrap();
+    let input = BufReader::new(fs::File::open(path).unwrap());
     let inverse: Vec<_> = target.rest.iter().map(|m| m.inverse().unwrap()).collect();
-    input
+    let mut frames: Vec<_> = input
         .lines()
         .map(|line| {
+            let line = line.unwrap();
             let (time, poses) = line.split_once('\t').unwrap();
             let mut poses = poses.split('\t').map(read_matrix);
             let deltas = inverse
@@ -147,7 +148,11 @@ fn motion(path: &Path, target: &Fixture) -> Vec<Sample> {
                 deltas,
             }
         })
-        .collect()
+        .collect();
+    // Capture appends adaptive samples after the base grid.
+    frames.sort_unstable_by(|a, b| a.time.total_cmp(&b.time));
+    assert!(frames.windows(2).all(|pair| pair[0].time < pair[1].time));
+    frames
 }
 
 fn compile_plan(fixture: &Fixture, intake: &Intake<'_>, use_ik: bool) -> (Plan, Vec<Affine>) {
@@ -250,7 +255,8 @@ fn replay(
     let mut clamped = 0;
     let mut reached = 0;
     let mut elapsed = std::time::Duration::ZERO;
-    for Sample { time, deltas } in frames {
+    // Write in scrub order so verification can stream a frame at a time.
+    for Sample { time, deltas } in frames.iter().rev() {
         let start = Instant::now();
         let out = plan
             .pose_into(deltas, &mut work)
@@ -345,7 +351,6 @@ fn blender_round_trip() {
     check_overlap(&dir);
     let target = fixture(&dir, "Target");
     let frames = motion(&dir.join("motion.tsv"), &target);
-    assert!(frames.windows(2).all(|pair| pair[0].time < pair[1].time));
     assert!(frames.iter().any(|sample| sample.time.fract() != 0.));
     let intake = Intake::new(
         &target.skeleton,

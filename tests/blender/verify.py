@@ -9,7 +9,7 @@ from fixture import (
     BEND, ELBOW_PEAK, FRAMES, HOLDOUT, ORIGINAL, SCALE_MODES, SHORT_LOWER, SHORT_UPPER, TIMES, WHOLE,
     evaluate, reach_margin,
 )
-from skinning import Skin
+from skinning import Segments, Skin
 
 
 class Errors:
@@ -114,7 +114,7 @@ def check_solution(errors, rig, row, target, turns):
                 errors.record("short wrist m", (goal - wrist).length, key)
 
 
-def check_playback(errors, rig, row, previous, graph, bound, bend):
+def check_playback(errors, rig, row, previous, graph, bound, segments):
     """Compare Blender playback to Rust in armature space and after world placement."""
     world = rig.matrix_world
     x, y, _ = world.to_3x3().col
@@ -129,7 +129,7 @@ def check_playback(errors, rig, row, previous, graph, bound, bend):
         delta = pb.matrix @ pb.bone.matrix_local.inverted()
         errors.compare("baked matrix", delta, row[key], key)
         errors.record("joint m", (pb.head - row[key] @ pb.bone.head_local).length, key)
-    bound.check(errors, graph, world, row, bend)
+    bound.check(errors, graph, world, row, segments)
 
 
 def check_inheritance(graph, size):
@@ -178,23 +178,26 @@ def check_fork(graph, solved, playback, row):
 
 def verify(predictions, follow):
     """Scrub backwards to exercise independent re-evaluation after loading."""
-    times = sorted(predictions["Direct"])
-    assert len(times) > len(TIMES)
-    assert sorted(follow) == list(TIMES)
+    times = []
     check_curves(bpy.data.objects["Follow"])
-    for name, result in predictions.items():
-        assert sorted(result) == times
+    for name in predictions:
         check_curves(bpy.data.objects[name], extra=3)
     solved, baked, refined, held = Errors(), Errors(), Errors(), Errors()
-    bound = {n: Skin(bpy.data.objects[n + " skin"]) for n in predictions}
+    bend = Segments(bpy.data.objects["Target"].pose.bones[BEND])
+    bound = {n: Skin(bpy.data.objects[n + " skin"], bend.rest) for n in predictions}
     previous = {n: {} for n in predictions}
     carriers = {}
-    for t in reversed(times):
+    for (t, fork_row), *samples in zip(follow, *predictions.values(), strict=True):
+        assert not times or t < times[-1]
+        assert all(stamp == t for stamp, _ in samples)
+        times.append(t)
+        rows = {name: row for name, (_, row) in zip(predictions, samples, strict=True)}
         graph = evaluate(t)
         target = bpy.data.objects["Target"].evaluated_get(graph)
         check_controls(t, target, graph)
+        segments = bend.deltas(target.pose.bones[BEND], t)
         turns = {pb.name: (pb.matrix @ pb.bone.matrix_local.inverted()).to_3x3() for pb in target.pose.bones}
-        if t == 73:
+        if t in (73, FRAMES[-1] - 24):
             assert turns["hips"][0][0] < -0.99
         if t == 65:
             assert turns["hips"].col[0].length > 1.05
@@ -202,10 +205,9 @@ def verify(predictions, follow):
         playback = held if t in HOLDOUT else refined
         if t in WHOLE:
             playback = baked
-        if t in follow:
-            solved.sample = playback.sample = (t, "Follow")
-            check_fork(graph, solved, playback, follow[t])
-        for name, result in predictions.items():
+        solved.sample = playback.sample = (t, "Follow")
+        check_fork(graph, solved, playback, fork_row)
+        for name, row in rows.items():
             rig = bpy.data.objects[name].evaluated_get(graph)
             solved.sample = playback.sample = (t, name)
             if t == FRAMES[-1]:
@@ -217,28 +219,37 @@ def verify(predictions, follow):
             if name == "Reach":
                 # Rounding at full extension can report Clamped. It must
                 # never introduce a new bend into an already matched pose.
-                for key, delta in result[t].items():
-                    solved.compare("IK versus direct", delta, predictions["Direct"][t][key], key)
-            check_solution(solved, rig, result[t], target, turns)
-            check_playback(playback, rig, result[t], previous[name], graph, bound[name], target.pose.bones[BEND])
+                for key, delta in row.items():
+                    solved.compare("IK versus direct", delta, rows["Direct"][key], key)
+            check_solution(solved, rig, row, target, turns)
+            check_playback(playback, rig, row, previous[name], graph, bound[name], segments)
 
+    assert set(TIMES) < set(times)
+    report(bound, len(times), solved, baked, refined, held)
+
+
+def report(bound, total, solved, baked, refined, held):
+    """Check coverage independently of the size of the adaptive grid."""
     for name, skin in bound.items():
-        print(f"{name}: peak linear/volume separation {skin.max_separation * 1000:.3f} mm")
-        assert skin.max_separation > 0.001, name
+        for n, peak in skin.peaks.items():
+            print(f"{name}: {n} influences, peak linear/volume separation {peak * 1000:.3f} mm")
+            assert peak > 0.001, (name, n)
     solved.report("solved")
-    assert solved.count["shared stem solution"] == len(follow) * 5
-    assert solved.count["IK versus direct"] == len(times) * 19
-    assert solved.count["half twist"] == len(times) * 4
-    assert solved.count["strand bend"] == len(times) * 3
+    assert solved.count["shared stem solution"] == total * 5
+    assert solved.count["IK versus direct"] == total * 19
+    assert solved.count["half twist"] == total * 4
+    assert solved.count["strand bend"] == total * 3
     assert all(err <= 2e-5 for err, _, _ in solved.worst.values()), solved.worst
     for stats, label, count, position_limit, matrix_limit in (
         (baked, "whole frames", len(FRAMES), 2e-5, 2e-5),
-        (refined, "bake subframes", len(times) - len(FRAMES) - len(HOLDOUT), 0.0005, 0.001),
-        (held, "held out", len(HOLDOUT), 0.001, 0.003),
+        (refined, "bake subframes", total - len(FRAMES) - len(HOLDOUT), 0.0005, 0.001),
+        (held, "held out", len(HOLDOUT), 0.0005, 0.002),
     ):
         stats.report(label)
-        assert stats.count["baked matrix"] == count * len(predictions) * 19
-        assert stats.count["linear skin m"] == stats.count["volume skin m"] == count * sum(len(s.bind) for s in bound.values())
+        assert stats.count["shared stem action"] == count * 5
+        assert stats.count["baked matrix"] == count * len(bound) * 19
+        vertices = sum(len(s.bind) for s in bound.values())
+        assert stats.count["linear skin m"] == stats.count["volume skin m"] == count * vertices
         assert stats.worst["baked matrix"][0] <= matrix_limit
         assert stats.worst["shared stem action"][0] <= matrix_limit
         for metric in ("linear skin m", "volume skin m", "joint m"):
