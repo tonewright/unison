@@ -10,7 +10,7 @@ pub enum Mode {
     /// Also infer unknown strands and place cloth in aligned rest space.
     Intake {
         /// Minimum vertical drop divided by straight-line distance from
-        /// root to lowest joint, in [0,1]. Equality does not qualify.
+        /// root to lowest joint, in `[0, 1]`. Equality does not qualify.
         min_drop: f64,
     },
 }

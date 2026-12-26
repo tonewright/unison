@@ -52,7 +52,7 @@ pub struct Limits {
     pub min_mass: f64,
     /// Split an unknown branching root with at most this much mass.
     pub fork_mass: f64,
-    /// Largest permitted shared / total mass, inclusive, in [0, 1].
+    /// Largest permitted shared / total mass, inclusive, in `[0, 1]`.
     pub max_shared: f64,
 }
 
