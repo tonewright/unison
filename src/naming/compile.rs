@@ -524,6 +524,11 @@ impl CompiledProfile {
             (&a.identity, &a.rule, a.alias).cmp(&(&b.identity, &b.rule, b.alias))
         });
         let Some(first) = hits.first() else {
+            // The import grammar also recognizes scoped and deform-prefixed
+            // local labels. Without a parsed family there is no strand policy.
+            if self.legacy && crate::names::chain(label) {
+                return Err(NameReview::UnsupportedForm);
+            }
             return Ok((NameResolution::Unknown, hits));
         };
         let result = if hits.last().unwrap().identity == first.identity {

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Route incomplete default limb twists and unparsed legacy local groups
+  to review before exact, position or ancestor fallback.
+
 - Reduced allocations and repeated label reads when previewing matches
   against a cached target.
 

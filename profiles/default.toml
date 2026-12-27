@@ -12,7 +12,7 @@ review_prefixes = [
     "hair ", "skirt ", "cloth ", "face ",
     "hip helper ", "knee helper ", "ankle helper ",
     "shoulder helper ", "elbow helper ", "wrist helper ",
-    "neck ", "upper arm twist ", "forearm twist ", "thigh twist ", "calf twist ",
+    "neck ", "upper arm twist", "forearm twist", "thigh twist", "calf twist",
 ]
 
 [side]

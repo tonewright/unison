@@ -156,7 +156,8 @@ inherit bone rules and reservations.
   prefixes. Both take precedence over matching rules.
 - `review_prefixes` reserves a label only when no rule recognizes it.
   The default uses these guards to prevent literal matching of malformed
-  or underspecified chain and twist labels. A manual pair is still valid.
+  or underspecified chain and twist labels. Its four limb twist prefixes
+  include forms missing the number or side. A manual pair is still valid.
 - `[bones.KEY]` defines a `BoneRule`. Keys and roles use ASCII letters,
   digits and underscores. Stems, aliases and side markers support Unicode.
   The preferred `name` is used for output. `aliases` are input stems.
@@ -247,6 +248,10 @@ In the default convention `pelvis` and `hips` can coexist, as can `neck 2`
 and `neck`. A missing counterpart stays unresolved even when a nearby
 ancestor could have filled the gap. To collapse a segment, pair it explicitly.
 The legacy profile honors canonical fixed spellings before import aliases.
+When its historical chain guard recognizes a scoped label such as
+`asset:DEF-face 1.2` but the profile cannot recover a family, the row
+requires review. It cannot inherit a match or be paired by proximity.
+Use an explicit project template to interpret that spelling.
 Plain skeletons keep the original pelvis alias and neck segment fallback.
 
 Inspect `NameRow::review` alongside the original bone. It distinguishes

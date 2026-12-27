@@ -114,6 +114,42 @@ fn local_numbers_never_authorize_direct_matches() {
 }
 
 #[test]
+fn incomplete_twists_and_legacy_local_labels_require_a_decision() {
+    use unison::naming::{NameReview, RenameIssue};
+    for (p, label) in [
+        (profiles::default(), "thigh twist.L"),
+        (profiles::default(), "calf twist"),
+        (profiles::legacy(), "asset:DEF-face 1.2"),
+        (profiles::legacy(), "Face.2.3"),
+    ] {
+        let mut bones = rig(&["hips", label]).bones().to_vec();
+        bones[1].rest.as_mut().unwrap().head[0] = 0.5;
+        let named = p.analyze_owned(Skeleton::new(bones).unwrap());
+        let intake = Intake::new(&named, &[BODY; 2], RULES).unwrap();
+        let decision = intake.resolve(&named, &[BODY; 2], &[]).unwrap();
+        assert!(
+            matches!(decision.rows[1], Decision::Review(_)),
+            "{label} {:?}",
+            decision.rows[1]
+        );
+        let row = &named.rows()[1];
+        assert_eq!(row.review, Some(NameReview::UnsupportedForm), "{label}");
+        assert_eq!(p.translate(row), Err(RenameIssue::UnsupportedForm));
+        let manual = intake
+            .resolve(
+                &named,
+                &[BODY; 2],
+                &[Choice::Pair {
+                    source: 1,
+                    target: 0,
+                }],
+            )
+            .unwrap();
+        assert!(matches!(manual.rows[1], Decision::Match { target: 0, .. }));
+    }
+}
+
+#[test]
 fn single_row_gaps_distinguish_legacy_import_from_plain_matching() {
     for (label, plain, profiled) in [
         ("hair 3.2.L", Gap::Chain, Gap::Chain),
