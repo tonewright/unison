@@ -36,6 +36,16 @@ definition with the runtime TOML loader. Historical matching has a separate
 [import table](profiles/compatibility/imports.toml) because its inputs
 combine several dialects and its precedence is part of the released API.
 
+## Keep local numbers on their rig
+
+A strand label can be reversible without identifying a strand on another
+skeleton. [Local addresses](docs/NAMING.md#two-numbers-on-a-local-chain)
+keep chain and joint numbers in the evidence. Weighted correspondence
+uses attachment and structure. Face groups remain available for review.
+Joint helpers carry placement independently of their spelling and
+receive pose shares from the caller's weight evidence. The host chooses
+any segment collapse and applies approved edits.
+
 ## Separate recognition from edits
 
 Weight summaries and attachment votes are sufficient for chain analysis.

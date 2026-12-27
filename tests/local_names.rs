@@ -196,3 +196,33 @@ kind="cloth"
         assert_eq!(p.format_local(&row.address().unwrap()).unwrap(), name);
     }
 }
+
+#[test]
+fn local_families_cannot_supply_anatomical_pose_landmarks() {
+    use unison::pose::{Binding, limbs};
+    let mut profile = profiles::default().definition().clone();
+    let hair = profile.chains.remove("hair").unwrap();
+    profile.bones.remove("foot");
+    profile.chains.insert("foot".into(), hair);
+    let bones = ["thigh.L", "calf.L", "hair 2.1.L"]
+        .into_iter()
+        .enumerate()
+        .map(|(i, name)| Bone {
+            parent: i.checked_sub(1),
+            ..Bone::named(name)
+        })
+        .collect();
+    let rig = profile
+        .compile()
+        .unwrap()
+        .analyze_owned(Skeleton::new(bones).unwrap());
+    // An explicit binding still does not declare this strand a foot.
+    assert!(
+        limbs(
+            &rig,
+            &[Binding::Match(0), Binding::Match(1), Binding::Match(2)]
+        )
+        .unwrap()
+        .is_empty()
+    );
+}

@@ -81,6 +81,25 @@ index. Mixing a plain and an analyzed rig produces no automatic direct
 name matches. Use `profiles::legacy()` on the side that needs historical
 alias recognition. Use `profiles::literal()` on both for exact labels alone.
 
+### Compatibility checks
+
+These are single-row [fixtures](../tests/profile_safety.rs) with no manual
+choices and `Twists::Defer`. Both sides use the same mode. Exact literal
+mode matches each identical nonblank label in these examples.
+
+| Source → target | Plain skeletons | Default and legacy profiles |
+| --- | --- | --- |
+| `hair 3.2.L` → same | Chain gap | Chain gap, address available |
+| `face 1.1` → same | Chain gap | No candidate, review local group |
+| `thigh twist 1.L` → same | Twist gap | Twist gap |
+| `knee back.L` → same | Exact | Exact, placement available |
+| `pelvis` → `hips` | Alias | No candidate |
+| `neck 2` → `neck` | Segment | No candidate |
+
+The original profile preview could accept local numbers or lower limb
+twists by spelling. Reanalyze cached rows after upgrading. The released
+plain matcher retains its original behavior.
+
 ## Starting points
 
 | Function in `unison::naming::profiles` | Example | Scope |
@@ -247,6 +266,8 @@ Supply weight evidence as in the [intake guide](intake.md). Protected
 and ambiguous names are boundaries. Supply zero shared mass at a boundary
 and until a new body anchor, or use `Prepared::evidence`.
 
+Local families and twist rules cannot supply anatomical landmarks even
+if the author gives a family a key such as `foot`.
 Use the role keys in the shared dictionary for existing humanoid pose
 operations. Arbitrary roles support matching and renaming. They do not
 create new IK solvers. Explicit bindings are still available.

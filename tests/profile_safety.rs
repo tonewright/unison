@@ -114,6 +114,31 @@ fn local_numbers_never_authorize_direct_matches() {
 }
 
 #[test]
+fn single_row_gaps_distinguish_legacy_import_from_plain_matching() {
+    for (label, plain, profiled) in [
+        ("hair 3.2.L", Gap::Chain, Gap::Chain),
+        ("face 1.1", Gap::Chain, Gap::NoCandidate),
+        ("thigh twist 1.L", Gap::Twist, Gap::Twist),
+    ] {
+        let raw = rig(&[label]);
+        let check = |r: &Skeleton, gap| {
+            assert_eq!(
+                Matcher::new(r).correspond(r, &[], Twists::Defer).unwrap(),
+                [Outcome::Unresolved {
+                    gap,
+                    ancestor: None
+                }],
+                "{label}"
+            );
+        };
+        check(&raw, plain);
+        for p in [profiles::default(), profiles::legacy()] {
+            check(&p.analyze(&raw), profiled);
+        }
+    }
+}
+
+#[test]
 fn review_rows_cannot_fall_back_to_position_or_an_ancestor() {
     let rig = profiles::default().analyze_owned(rig(&[
         "hips",

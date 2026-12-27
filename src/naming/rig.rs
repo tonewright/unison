@@ -121,7 +121,9 @@ impl CompiledProfile {
             review = Some(NameReview::LocalGroup);
         }
         let direct_only = id.is_some_and(|id| {
-            id.helper().is_some() || evidence.iter().any(|e| self.direct_only.contains(&e.rule))
+            (!self.definition().helpers.is_empty() && id.helper().is_some())
+                || (!self.direct_only.is_empty()
+                    && evidence.iter().any(|e| self.direct_only.contains(&e.rule)))
         });
         NameRow {
             direct_only,
@@ -194,6 +196,9 @@ impl Skeleton {
         let Some(row) = self.name_row(i) else {
             return names::word(self.bones()[i].label().unwrap_or(""));
         };
+        if row.local || row.limb.is_some() {
+            return String::new();
+        }
         let Some(id) = row.resolution.unique() else {
             return String::new();
         };
