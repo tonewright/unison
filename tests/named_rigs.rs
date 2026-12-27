@@ -302,3 +302,63 @@ fn side_pairs_use_segment_and_role_as_distinct_fields() {
     ]));
     assert_eq!(&centered(&a, &[Role::Body(0); 3]).unwrap(), &*a);
 }
+
+#[test]
+fn the_same_twist_role_must_refer_to_the_same_limb() {
+    let source = studio().analyze_owned(rig(&[("G:T1", None, 0.)]));
+    let target = rig(&[("G:T1", None, 0.), ("G:A", None, 1.)]);
+    let policy = Twists::Nearest {
+        same_name_within: 0.1,
+    };
+    for limb in [None, Some("forearm")] {
+        let mut profile = studio().definition().clone();
+        profile.bones.get_mut("rotation").unwrap().twist_of = limb.map(str::to_owned);
+        let other = profile.compile().unwrap().analyze(&target);
+        let matcher = Matcher::from_named(&other);
+        assert_eq!(
+            matcher.correspond_named(&source, &[], policy).unwrap(),
+            [Outcome::Matched {
+                target: 1,
+                reason: Reason::NearestOnLimb
+            }]
+        );
+        if limb.is_none() {
+            assert_eq!(
+                Matcher::new(&source)
+                    .correspond(&other, &[], Twists::Defer)
+                    .unwrap()[0],
+                Outcome::Unresolved {
+                    gap: Gap::NoCandidate,
+                    ancestor: None
+                }
+            );
+        }
+        let manual = matcher
+            .correspond(
+                &source,
+                &[Choice::Pair {
+                    source: 0,
+                    target: 0,
+                }],
+                Twists::Defer,
+            )
+            .unwrap();
+        assert_eq!(
+            manual,
+            [Outcome::Matched {
+                target: 0,
+                reason: Reason::Override
+            }]
+        );
+    }
+    let same = studio().analyze(&target);
+    assert_eq!(
+        Matcher::new(&same)
+            .correspond(&source, &[], policy)
+            .unwrap(),
+        [Outcome::Matched {
+            target: 0,
+            reason: Reason::NearbyTwist
+        }]
+    );
+}

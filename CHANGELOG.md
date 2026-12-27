@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed cross-profile matches between twists on different limbs and
+  ordinary joints that reuse a twist role.
+
 - Added single-row translation and a Studio profile. Rename previews flag
   changes in strand kind or twist limb. Local names cannot supply IK landmarks.
 - Added a synthetic Blender rename round trip with animation, constraints

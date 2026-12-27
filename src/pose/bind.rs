@@ -80,7 +80,7 @@ pub fn bindings(
             continue;
         }
         let label = source.bones()[i].label().unwrap_or("");
-        out[i] = if source.limb_key(i, &source.key(i, label)).is_some() {
+        out[i] = if source.key(i, label).limb().is_some() {
             Binding::Twist { below }
         } else {
             // A finite pair of large masses may overflow on addition.

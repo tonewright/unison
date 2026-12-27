@@ -144,6 +144,19 @@ pub(crate) enum Key<'a> {
     Legacy(Cow<'a, str>),
     Literal(&'a str),
     Identity(&'a BoneIdentity),
+    // A twist is local to its declared driver, even when two profiles
+    // reuse the same twist role or an ordinary joint has the same label.
+    Twist(&'a BoneIdentity, &'a BoneIdentity),
+}
+
+impl<'a> Key<'a> {
+    pub(crate) fn limb(&self) -> Option<Key<'a>> {
+        match self {
+            Key::Legacy(w) => names::limb(w).map(|s| Key::Legacy(Cow::Owned(s))),
+            Key::Twist(_, limb) => Some(Key::Identity(limb)),
+            _ => None,
+        }
+    }
 }
 
 impl Skeleton {
@@ -163,17 +176,12 @@ impl Skeleton {
     }
     pub(crate) fn key<'a>(&'a self, i: usize, label: &'a str) -> Key<'a> {
         match self.name_row(i) {
-            Some(row) => row
-                .resolution
-                .unique()
-                .map_or(Key::Literal(label), Key::Identity),
+            Some(row) => match (row.resolution.unique(), &row.limb) {
+                (Some(id), Some(limb)) => Key::Twist(id, limb),
+                (Some(id), None) => Key::Identity(id),
+                (None, _) => Key::Literal(label),
+            },
             None => Key::Legacy(Cow::Owned(names::word(label))),
-        }
-    }
-    pub(crate) fn limb_key(&self, i: usize, word: &Key<'_>) -> Option<Key<'_>> {
-        match word {
-            Key::Legacy(w) => names::limb(w).map(|s| Key::Legacy(Cow::Owned(s))),
-            _ => self.name_row(i)?.limb.as_ref().map(Key::Identity),
         }
     }
     pub(crate) fn side(&self, i: usize) -> &'static str {

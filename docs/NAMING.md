@@ -258,6 +258,10 @@ A uniquely recognized face group still has a reversible label.
 ### Twist, chain and pose semantics
 
 `twist_of` refers to an unnumbered limb role on the same side.
+Two profiled twists qualify for the same-name radius only when their
+identities and declared limbs agree. Otherwise nearest matching considers
+the source limb and its twists on the target. An ordinary role cannot claim
+a twist by reusing its key. Explicit pairs remain available.
 `Twists::Defer`, `Limb` and `Nearest` retain their existing policies.
 Declare `chain = "hair"`, `"skirt"` or `"cloth"` for locally numbered
 strands. These labels skip direct matching. Chain hints fill unknown

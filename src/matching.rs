@@ -181,7 +181,7 @@ impl<'a> Matcher<'a> {
                 continue;
             }
             let word = target.key(i, name);
-            if let Some(limb) = target.limb_key(i, &word) {
+            if let Some(limb) = word.limb() {
                 twists.entry(limb).or_default().push(i);
             }
             words.entry(word).or_default().push(i);
@@ -352,7 +352,7 @@ impl<'a> Matcher<'a> {
             };
         }
         let word = source.key(i, name);
-        if let Some(limb) = source.limb_key(i, &word) {
+        if let Some(limb) = word.limb() {
             return match twists {
                 Twists::Defer => Outcome::unresolved(Gap::Twist),
                 Twists::Limb => Outcome::from_candidates(self.indices(&limb), Reason::Limb),
