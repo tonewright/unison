@@ -1,8 +1,7 @@
 # Bone naming profiles
 
-This API is on the development branch. The v0.1.0 pin in the README
-supports the [original matcher](compatibility.md#direct-matcher-limits).
-Existing callers can keep using plain skeletons.
+Naming profiles are available from Unison v0.2.0. Existing callers can
+keep using plain skeletons with the [original matcher](compatibility.md#direct-matcher-limits).
 
 ## Start from the default
 
@@ -96,9 +95,8 @@ mode matches each identical nonblank label in these examples.
 | `pelvis` → `hips` | Alias | No candidate |
 | `neck 2` → `neck` | Segment | No candidate |
 
-The original profile preview could accept local numbers or lower limb
-twists by spelling. Reanalyze cached rows after upgrading. The released
-plain matcher retains its original behavior.
+When adopting profiles, analyze both skeletons before matching. Rebuild
+the cached analysis whenever a rig or convention changes.
 
 ## Starting points
 

@@ -5,7 +5,7 @@ The [library manifest](../Cargo.toml) pins the only default runtime dependency,
 Unison exposes its `Affine` as `unison::pose::Affine`. A second Git revision
 produces a distinct Rust type even if Cargo reports the same package version.
 
-For Unison 0.1.0, use this declaration if your application needs math directly.
+For Unison 0.2.0, use this declaration if your application needs math directly.
 
 ```toml
 [dependencies]
@@ -16,7 +16,7 @@ Use the same URL and revision for other Contour crates. The
 [downstream compatibility check](downstream.md) is a separate Cargo workspace.
 It adds `contour-skin` for its tests. The default library links only math.
 
-The development branch uses the TOML parser at build time. The
+Unison uses the TOML parser at build time. The
 [build script](../build.rs) converts the shipped conventions into Rust
 expressions under Cargo's output directory. The optional `toml` feature
 links the parser and Serde to decode [project profiles](NAMING.md) at

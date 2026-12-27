@@ -10,12 +10,12 @@ Your application reads the rig, converts coordinates and applies the results.
 
 ## Install
 
-Unison 0.1.0 requires Rust 1.95 or later. Cargo fetches it from Git.
-Add the commit behind [v0.1.0](https://github.com/tonewright/unison/tree/v0.1.0) to `Cargo.toml`.
+Unison 0.2.0 requires Rust 1.95 or later. Cargo fetches it from Git.
+Add [v0.2.0](https://github.com/tonewright/unison/tree/v0.2.0) to `Cargo.toml`.
 
 ```toml
 [dependencies]
-unison = { git = "https://github.com/tonewright/unison", rev = "15ab2f6b1299340c6db09b887c4f83d0374ea4d1" }
+unison = { git = "https://github.com/tonewright/unison", tag = "v0.2.0" }
 ```
 
 If you also use Contour, use the [same Git revision](docs/DEPENDENCIES.md) for all its crates.
@@ -42,12 +42,13 @@ candidates before passing a `Choice::Pair` or `Choice::Exclude` on the next call
 
 ## Define your own bone names
 
-On the development branch, [naming profiles](docs/NAMING.md) let authors
+[Naming profiles](docs/NAMING.md) let authors
 define spellings, side markers and numbering for each rig. Copy
 [default.toml](profiles/default.toml) or [override a few rules](docs/NAMING.md#start-from-the-default).
 See the [Studio profile](profiles/studio.toml) for custom roles and the
 [Rust example](examples/naming.rs) for matching and rename previews.
-The install example above keeps the released v0.1.0 matcher.
+Enable the `toml` feature to load author-supplied profile text at runtime.
+The bundled profiles and Rust builder work with the default features.
 
 ## Choose an operation
 

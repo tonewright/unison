@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## [0.2.0](https://github.com/tonewright/unison/tree/v0.2.0) · 2026-12-27
 
-- Added [bone naming profiles](docs/NAMING.md) with detection, translation
-  and collision-aware rename previews. Plain skeletons retain the released
-  matching rules.
+Rust 1.95 and the Contour math v0.1.0 pin are unchanged. Existing callers
+can keep using plain skeletons with the v0.1.0 matching rules.
+
+- Added opt-in [bone naming profiles](docs/NAMING.md) with detection,
+  translation and collision-aware rename previews.
 - Defined the built-in conventions in editable TOML. Hosts can start from
   `profiles::DEFAULT_TOML` or load a project file with the optional
   `toml` feature.

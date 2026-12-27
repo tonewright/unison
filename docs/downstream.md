@@ -17,9 +17,9 @@ cargo test --locked --offline
 cargo run --locked --offline --bin consumers
 ```
 
-Only the fetch needs network access. The pins are the commits behind
-the two `v0.1.0` tags. See the [installation example](../README.md#install)
-and [Contour dependency](DEPENDENCIES.md) for the exact revisions.
+Only the fetch needs network access. The [consumer manifest](../checks/downstream/Cargo.toml)
+pins a released Unison commit and the [shared Contour revision](DEPENDENCIES.md).
+The consumer stays on the previous release during preparation of a new tag.
 
 Expect a single `contour-math` package shared by the consumer and Unison.
 The [integration tests](../checks/downstream/tests/shared_math.rs) check
