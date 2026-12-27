@@ -91,7 +91,7 @@ impl CompiledProfile {
         let rows = rig
             .bones()
             .iter()
-            .map(|b| self.analyze_label(b.label().unwrap_or("")))
+            .map(|b| self.analyze_label(b.name.as_deref().unwrap_or("")))
             .collect();
         rig.naming = Some(Arc::new((self.name().into(), rows)));
         NamedSkeleton(rig)

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reduced allocations and repeated label reads when previewing matches
+  against a cached target.
+
 - Fixed cross-profile matches between twists on different limbs and
   ordinary joints that reuse a twist role.
 

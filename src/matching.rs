@@ -161,19 +161,42 @@ impl fmt::Display for MatchError {
 
 impl std::error::Error for MatchError {}
 
+// Most names identify one target. Keep its index and original spelling in
+// the bucket so a hit needs no separate list allocation or target bone read.
+enum Candidates<'a> {
+    One(usize, &'a str),
+    Many(Vec<usize>),
+}
+
+impl Candidates<'_> {
+    fn push(&mut self, index: usize) {
+        match self {
+            Self::One(first, _) => *self = Self::Many(vec![*first, index]),
+            Self::Many(rows) => rows.push(index),
+        }
+    }
+
+    fn indices(&self) -> &[usize] {
+        match self {
+            Self::One(i, _) => std::slice::from_ref(i),
+            Self::Many(rows) => rows,
+        }
+    }
+}
+
 /// Reusable lookup for one immutable target. Candidate order comes from
 /// the target rows and never depends on hash table iteration.
 pub struct Matcher<'a> {
     target: &'a Skeleton,
     hierarchy: Option<Subtrees>,
-    words: HashMap<Key<'a>, Vec<usize>>,
+    words: HashMap<Key<'a>, Candidates<'a>>,
     twists: HashMap<Key<'a>, Vec<usize>>,
 }
 
 impl<'a> Matcher<'a> {
     /// Index a validated target once per rig revision.
     pub fn new(target: &'a Skeleton) -> Self {
-        let mut words = HashMap::<_, Vec<_>>::with_capacity(target.bones().len());
+        let mut words = HashMap::<_, Candidates>::with_capacity(target.bones().len());
         let mut twists = HashMap::<_, Vec<_>>::new();
         for (i, bone) in target.bones().iter().enumerate() {
             let Some(name) = bone.label() else { continue };
@@ -184,7 +207,10 @@ impl<'a> Matcher<'a> {
             if let Some(limb) = word.limb() {
                 twists.entry(limb).or_default().push(i);
             }
-            words.entry(word).or_default().push(i);
+            words
+                .entry(word)
+                .and_modify(|rows| rows.push(i))
+                .or_insert(Candidates::One(i, name));
         }
         Self {
             target,
@@ -343,8 +369,9 @@ impl<'a> Matcher<'a> {
         // its canonical twist name, so it cannot pass the literal check.
         if source.naming.is_none()
             && !names::is_twist(name)
-            && let [target] = self.indices(&Key::Legacy(Cow::Borrowed(name)))
-            && self.target.bones()[*target].label() == Some(name)
+            && let Some(Candidates::One(target, original)) =
+                self.words.get(&Key::Legacy(Cow::Borrowed(name)))
+            && *original == name
         {
             return Outcome::Matched {
                 target: *target,
@@ -362,40 +389,51 @@ impl<'a> Matcher<'a> {
             };
         }
 
-        let candidates = self.indices(&word);
-        if candidates.is_empty()
-            && let Key::Legacy(w) = &word
-            && let Some(base) = names::segment_base(w)
-        {
-            return Outcome::from_candidates(
-                self.indices(&Key::Legacy(Cow::Borrowed(base))),
-                Reason::Segment,
-            );
-        }
-        if let [target] = candidates {
-            return Outcome::Matched {
-                target: *target,
-                reason: if self.target.bones()[*target].label() == Some(name) {
-                    Reason::Exact
-                } else {
-                    Reason::Alias
-                },
-            };
-        }
-        let exact: Vec<_> = candidates
+        let candidates = match self.words.get(&word) {
+            Some(Candidates::One(target, original)) => {
+                return Outcome::Matched {
+                    target: *target,
+                    reason: if *original == name {
+                        Reason::Exact
+                    } else {
+                        Reason::Alias
+                    },
+                };
+            }
+            Some(Candidates::Many(rows)) => rows.as_slice(),
+            None => {
+                if let Key::Legacy(w) = &word
+                    && let Some(base) = names::segment_base(w)
+                {
+                    return Outcome::from_candidates(
+                        self.indices(&Key::Legacy(Cow::Borrowed(base))),
+                        Reason::Segment,
+                    );
+                }
+                return Outcome::unresolved(Gap::NoCandidate);
+            }
+        };
+        let mut exact = candidates
             .iter()
             .copied()
-            .filter(|&i| self.target.bones()[i].label() == Some(name))
-            .collect();
-        if exact.is_empty() {
-            Outcome::from_candidates(candidates, Reason::Alias)
-        } else {
-            Outcome::from_candidates(exact, Reason::Exact)
+            .filter(|&i| self.target.bones()[i].name.as_deref() == Some(name));
+        let Some(first) = exact.next() else {
+            return Outcome::from_candidates(candidates, Reason::Alias);
+        };
+        let Some(second) = exact.next() else {
+            return Outcome::Matched {
+                target: first,
+                reason: Reason::Exact,
+            };
+        };
+        Outcome::Ambiguous {
+            candidates: [first, second].into_iter().chain(exact).collect(),
+            reason: Reason::Exact,
         }
     }
 
     fn indices<'b>(&'b self, word: &Key<'b>) -> &'b [usize] {
-        self.words.get(word).map_or(&[], Vec::as_slice)
+        self.words.get(word).map_or(&[], Candidates::indices)
     }
 
     fn nearest(

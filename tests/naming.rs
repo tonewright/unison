@@ -449,3 +449,56 @@ aliases = ["Arm"]
     );
     assert_eq!(base.parse("Bicep.R"), NameResolution::Unknown);
 }
+
+#[test]
+fn indexed_candidates_keep_exact_subsets_and_untrimmed_literals() {
+    let p = NamingProfile::builder("synonyms")
+        .bone("joint", "Joint")
+        .alias("joint", "J")
+        .alias("joint", "Other")
+        .compile()
+        .unwrap();
+    let target = p.analyze_owned(rig(&[
+        "J.L", "Joint.L", "J.L", "J.L", "Joint.L ", "\u{202f}",
+    ]));
+    let source = p.analyze_owned(rig(&["Joint.L", "J.L", "Other.L", "Joint.L ", "\u{202f}"]));
+    let matcher = Matcher::from_named(&target);
+    let expected = [
+        Outcome::Matched {
+            target: 1,
+            reason: Reason::Exact,
+        },
+        Outcome::Ambiguous {
+            candidates: vec![0, 2, 3],
+            reason: Reason::Exact,
+        },
+        Outcome::Ambiguous {
+            candidates: vec![0, 1, 2, 3],
+            reason: Reason::Alias,
+        },
+        Outcome::Matched {
+            target: 4,
+            reason: Reason::Exact,
+        },
+        Outcome::Unresolved {
+            gap: Gap::Unnamed,
+            ancestor: None,
+        },
+    ];
+    assert_eq!(
+        matcher
+            .correspond_named(&source, &[], Twists::Defer)
+            .unwrap(),
+        expected
+    );
+    let manual = matcher
+        .correspond_named(&source, &[Choice::Exclude(1)], Twists::Defer)
+        .unwrap();
+    assert_eq!(manual[1], Outcome::Excluded);
+    assert_eq!(
+        matcher
+            .correspond_named(&source, &[], Twists::Defer)
+            .unwrap(),
+        expected
+    );
+}

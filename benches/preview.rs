@@ -4,7 +4,7 @@
 mod support;
 use std::hint::black_box;
 use support::median;
-use unison::{Bone, Matcher, Skeleton, Twists};
+use unison::{Bone, Matcher, Outcome, Reason, Skeleton, Twists};
 
 fn rig(target: bool) -> Skeleton {
     Skeleton::new(
@@ -52,14 +52,24 @@ fn profiled(n: u32) {
     });
     let named = src.analyze_owned(a);
     let matcher = Matcher::from_named(&b);
-    let preview = median(131072 / n, || {
-        black_box(
-            matcher
-                .correspond_named(black_box(&named), &[], Twists::Defer)
-                .unwrap(),
+    let preview = || {
+        matcher
+            .correspond_named(black_box(&named), &[], Twists::Defer)
+            .unwrap()
+    };
+    for (i, outcome) in preview().into_iter().enumerate() {
+        assert_eq!(
+            outcome,
+            Outcome::Matched {
+                target: i,
+                reason: Reason::Alias
+            }
         );
+    }
+    let cached = median(131072 / n, || {
+        black_box(preview());
     });
-    println!("{n} numbered aliases, source analysis {setup:?}, cached preview {preview:?}");
+    println!("{n} numbered aliases, source analysis {setup:?}, cached preview {cached:?}");
 }
 
 fn mixed(n: u32) {

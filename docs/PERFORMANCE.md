@@ -15,7 +15,14 @@ use `cargo bench --locked --offline --bench animation` with its target name.
 The preview benchmark also measures [profile](NAMING.md) analysis and
 cached correspondence on 256, 512 and 4,096 numbered aliases. Setup includes
 cloning the source. The repeated preview reuses both analyzed rigs and
-the matcher. Keep these separate from the historical exact-label workload.
+the matcher. Each numbered alias must match its original target index
+with the alias reason. Keep these separate from the historical exact-label
+workload.
+
+The matcher stores one target index and its original spelling directly
+in the lookup table for a unique key. A second target promotes the entry
+to a list in input order. Exact matches among duplicates retain their
+original priority. A single winning spelling needs no candidate vector.
 
 A separate mixed workload has one numbered knee helper, one face group
 and two hair joints per four rows. Only the helper can match directly.

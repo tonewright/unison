@@ -503,7 +503,7 @@ impl CompiledProfile {
         &self,
         label: &str,
     ) -> Result<(NameResolution, Vec<NameEvidence>), NameReview> {
-        if label.trim().is_empty() {
+        if label.trim_start().is_empty() {
             return Ok((NameResolution::Unnamed, vec![]));
         }
         let normalized;

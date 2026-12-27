@@ -32,7 +32,7 @@ impl Bone {
     }
 
     pub(crate) fn label(&self) -> Option<&str> {
-        self.name.as_deref().filter(|s| !s.trim().is_empty())
+        self.name.as_deref().filter(|s| !s.trim_start().is_empty())
     }
 }
 
