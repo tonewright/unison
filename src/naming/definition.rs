@@ -92,6 +92,25 @@ impl BoneRule {
     }
 }
 
+/// Local chain family. Supply one pattern with both numeric fields.
+/// Omit the strand kind for a review-only family such as face groups.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "toml",
+    derive(serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
+pub struct ChainRule {
+    /// Literal family stem.
+    pub name: String,
+    /// Template with `{name}`, `{chain}`, `{index}` and optionally `{side}`.
+    pub pattern: String,
+    /// Additional unsided template when the primary pattern has a side.
+    pub unsided: Option<String>,
+    /// Optional hint for structural strand analysis.
+    pub kind: Option<Kind>,
+}
+
 /// Editable profile definition. Build in memory, or enable `toml` to read
 /// the same structure from text supplied by your application.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,6 +145,9 @@ pub struct NamingProfile {
     /// Named rules. Child entries replace entire parent entries by key.
     #[cfg_attr(feature = "toml", serde(default))]
     pub bones: BTreeMap<String, BoneRule>,
+    /// Two-number local address rules, keyed by shared family.
+    #[cfg_attr(feature = "toml", serde(default))]
+    pub chains: BTreeMap<String, ChainRule>,
 }
 
 impl NamingProfile {
@@ -142,6 +164,7 @@ impl NamingProfile {
             protected_prefixes: vec![],
             review_prefixes: vec![],
             bones: BTreeMap::new(),
+            chains: BTreeMap::new(),
         }
     }
     /// Decode versioned TOML. Call [Self::compile_with] to resolve inheritance and validate rules.
@@ -239,6 +262,7 @@ impl NamingProfile {
                 .extend_from_slice(&p.protected_prefixes);
             merged.review_prefixes.extend_from_slice(&p.review_prefixes);
             merged.bones.extend(p.bones.clone());
+            merged.chains.extend(p.chains.clone());
         }
         CompiledProfile::build(merged)
     }

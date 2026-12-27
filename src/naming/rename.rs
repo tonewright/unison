@@ -93,9 +93,12 @@ impl RenamePlan {
                     NameResolution::Ambiguous(_) => Err(RenameIssue::Ambiguous),
                     NameResolution::Unknown => Err(RenameIssue::Unknown),
                     NameResolution::Unnamed => Err(RenameIssue::Unnamed),
-                    NameResolution::Recognized(id) => {
-                        target.format(id).map_err(RenameIssue::Format)
+                    NameResolution::Recognized(id) => if let Some(address) = name.address() {
+                        target.format_local(&address)
+                    } else {
+                        target.format(id)
                     }
+                    .map_err(RenameIssue::Format),
                 }
             };
             let (proposed, issue) = match result {

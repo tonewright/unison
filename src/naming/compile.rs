@@ -1,4 +1,8 @@
 use super::{BoneIdentity, BoneRole, BoneRule, NameEvidence, NameResolution, NamingProfile, Side};
+use super::{
+    ChainAddress, ChainNumbers, ChainRule,
+    template::{LocalPattern, Spelling, number, padded, pattern},
+};
 use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},
@@ -60,84 +64,13 @@ impl fmt::Display for FormatError {
 }
 impl std::error::Error for FormatError {}
 
-#[derive(Clone, Debug)]
-struct Spelling {
-    before: String,
-    after: String,
-    width: usize,
-    offset: i32,
-}
-
-fn pattern(
-    text: &str,
-    name: &str,
-    side: Option<&str>,
-    numbered: bool,
-    offset: i32,
-) -> Result<Spelling, ProfileError> {
-    let error = || ProfileError::Pattern(text.into());
-    let mut before = None;
-    let mut rest = text;
-    let mut out = String::new();
-    let mut stem = Some(name);
-    let mut marker = side;
-    let mut width = 1;
-    while let Some((literal, tail)) = rest.split_once('{') {
-        if literal.contains('}') {
-            return Err(error());
-        }
-        out.push_str(literal);
-        let (key, next) = tail.split_once('}').ok_or_else(error)?;
-        match key {
-            "name" => out.push_str(stem.take().ok_or_else(error)?),
-            "side" => out.push_str(marker.take().ok_or_else(error)?),
-            _ if numbered && before.is_none() => {
-                if key != "index" {
-                    let digits = key.strip_prefix("index:0").ok_or_else(error)?;
-                    width = digits.parse().map_err(|_| error())?;
-                    if !(1..=10).contains(&width) || digits != width.to_string() {
-                        return Err(error());
-                    }
-                }
-                before = Some(std::mem::take(&mut out));
-            }
-            _ => return Err(error()),
-        }
-        rest = next;
-    }
-    out.push_str(rest);
-    if text.chars().any(char::is_control)
-        || rest.contains('}')
-        || stem.is_some()
-        || marker.is_some()
-        || numbered != before.is_some()
-    {
-        return Err(error());
-    }
-    let (before, after) = match before {
-        Some(head)
-            if head.ends_with(|c: char| c.is_ascii_digit())
-                || out.starts_with(|c: char| c.is_ascii_digit()) =>
-        {
-            return Err(error());
-        }
-        Some(head) => (head, out),
-        None => (out, String::new()),
-    };
-    Ok(Spelling {
-        before,
-        after,
-        width,
-        offset,
-    })
-}
-
 #[derive(Default, Debug)]
 struct Node {
     reserved: bool,
     review: bool,
     next: HashMap<u8, usize>,
     endings: HashMap<String, Vec<Hit>>,
+    locals: Vec<(LocalPattern, NameEvidence)>,
 }
 
 #[derive(Debug)]
@@ -170,6 +103,7 @@ pub struct CompiledProfile {
     prefixes: Vec<Node>,
     outputs: HashMap<(BoneRole, Option<Side>), Outputs>,
     protected: HashSet<String>,
+    locals: HashMap<(BoneRole, Option<Side>), LocalPattern>,
     pub(super) hints: HashMap<BoneRole, Hints>,
 }
 
@@ -203,6 +137,7 @@ impl CompiledProfile {
 
     pub(super) fn build(mut profile: NamingProfile) -> Result<Self, ProfileError> {
         let rules = std::mem::take(&mut profile.bones);
+        let chains = std::mem::take(&mut profile.chains);
         let mut this = Self {
             definition: profile,
             legacy: false,
@@ -210,6 +145,7 @@ impl CompiledProfile {
             prefixes: vec![Node::default()],
             outputs: HashMap::new(),
             protected: HashSet::new(),
+            locals: HashMap::new(),
             hints: HashMap::new(),
         };
         let p = &this.definition;
@@ -257,6 +193,11 @@ impl CompiledProfile {
         for (key, rule) in &rules {
             this.add_rule(key, rule, &formats, &sides)?;
         }
+
+        for (family, rule) in &chains {
+            this.add_chain(family, rule, &sides)?;
+        }
+        this.definition.chains = chains;
         this.check_twists()?;
         this.definition.bones = rules;
         Ok(this)
@@ -319,6 +260,7 @@ impl CompiledProfile {
                     rule: rule_key.clone(),
                     alias: i.checked_sub(1),
                     identity: identity.clone(),
+                    numbers: None,
                 };
                 self.insert(evidence, &spelling, rule.numbered);
                 if i == 0 {
@@ -336,6 +278,64 @@ impl CompiledProfile {
         }
         Ok(())
     }
+    fn add_chain(
+        &mut self,
+        key: &str,
+        rule: &ChainRule,
+        sides: &[(Option<Side>, Option<String>)],
+    ) -> Result<(), ProfileError> {
+        let family = BoneRole::new(key);
+        if !valid_key(key) || invalid_text(&rule.name) || self.hints.contains_key(&family) {
+            return Err(ProfileError::Rule(
+                key.into(),
+                "invalid or reused family key",
+            ));
+        }
+        self.hints.insert(
+            family.clone(),
+            Hints {
+                chain: rule.kind,
+                twist: None,
+            },
+        );
+        let mut add =
+            |text: &str, side: Option<Side>, marker: Option<&str>| -> Result<(), ProfileError> {
+                let output = LocalPattern::new(text, &rule.name, marker)?;
+                let mut input = output.clone();
+                input.between = self.fold(&input.between).into_owned();
+                input.after = self.fold(&input.after).into_owned();
+                let prefix = self.fold(&output.before);
+                let evidence = NameEvidence {
+                    rule: family.clone(),
+                    identity: BoneIdentity {
+                        role: family.clone(),
+                        side,
+                        segment: None,
+                    },
+                    alias: None,
+                    numbers: None,
+                };
+                Self::prefix(&mut self.prefixes, &prefix)
+                    .locals
+                    .push((input, evidence));
+                self.locals.insert((family.clone(), side), output);
+                Ok(())
+            };
+        if rule.pattern.contains("{side}") {
+            for (side, marker) in sides {
+                add(&rule.pattern, *side, marker.as_deref())?;
+            }
+            if let Some(text) = &rule.unsided {
+                add(text, None, None)?;
+            }
+        } else if rule.unsided.is_some() {
+            return Err(ProfileError::Rule(key.into(), "duplicate unsided pattern"));
+        } else {
+            add(&rule.pattern, None, None)?;
+        }
+        Ok(())
+    }
+
     fn check_twists(&self) -> Result<(), ProfileError> {
         for (role, side) in self.outputs.keys() {
             if let Some(base) = &self.hints[role].twist
@@ -397,22 +397,29 @@ impl CompiledProfile {
             if node.reserved {
                 return false;
             }
-            if b.is_ascii_digit() && !node.endings.is_empty() {
-                let tail = &key[pos..];
-                let end = tail.bytes().take(11).take_while(u8::is_ascii_digit).count();
-                if end <= 10
-                    && let Some(hits) = node.endings.get(&tail[end..])
-                    && let Ok(n) = tail[..end].parse::<u32>()
-                {
-                    for hit in hits {
-                        if end < hit.width || (end > hit.width && b == b'0') {
-                            continue;
+            if b.is_ascii_digit() && (!node.endings.is_empty() || !node.locals.is_empty()) {
+                let text = &key[pos..];
+                // Invalid numbers after a family prefix must not trigger a literal match.
+                review |= !node.locals.is_empty() && pos != 0;
+                if let Some((n, tail)) = number(text) {
+                    if let Some(hits) = node.endings.get(tail) {
+                        for hit in hits {
+                            if padded(text, tail, hit.width)
+                                && let Some(segment) =
+                                    n.checked_add_signed(hit.offset).filter(|v| *v != 0)
+                            {
+                                let mut evidence = hit.evidence.clone();
+                                evidence.identity.segment = Some(segment);
+                                out.push(evidence);
+                            }
                         }
-                        if let Some(segment) = n.checked_add_signed(hit.offset).filter(|v| *v != 0)
-                        {
-                            let mut evidence = hit.evidence.clone();
-                            evidence.identity.segment = Some(segment);
-                            out.push(evidence);
+                    }
+                    for (pattern, evidence) in &node.locals {
+                        if let Some((chain, joint)) = pattern.read(text, n, tail) {
+                            out.push(NameEvidence {
+                                numbers: Some(ChainNumbers { chain, joint }),
+                                ..evidence.clone()
+                            });
                         }
                     }
                 }
@@ -467,9 +474,31 @@ impl CompiledProfile {
         (result, hits)
     }
 
+    /// Translate a local address, preserving both indices and side. An
+    /// absent family or side, zero index, ambiguity or reservation fails.
+    pub fn format_local(&self, address: &ChainAddress) -> Result<String, FormatError> {
+        let pattern = self
+            .locals
+            .get(&(address.family.clone(), address.side))
+            .ok_or(FormatError::Unsupported)?;
+        let ChainNumbers { chain, joint } = address.numbers;
+        if chain == 0 || joint == 0 {
+            return Err(FormatError::Segment);
+        }
+        let name = pattern.render(chain, joint);
+        if self.analyze_label(&name).address().as_ref() == Some(address) {
+            Ok(name)
+        } else {
+            Err(FormatError::Conflict)
+        }
+    }
+
     /// Emit the preferred spelling only when it parses back to this identity.
     /// Fixed segments take precedence over a variable numbering rule.
     pub fn format(&self, id: &BoneIdentity) -> Result<String, FormatError> {
+        if self.locals.contains_key(&(id.role.clone(), id.side)) {
+            return Err(FormatError::Segment);
+        }
         let out = self
             .outputs
             .get(&(id.role.clone(), id.side))

@@ -28,12 +28,26 @@ fn field(key: &str, value: &Value) -> String {
         "version" | "offset" => value.as_integer().unwrap().to_string(),
         "segment" => format!("Some({})", value.as_integer().unwrap()),
         "ignore_ascii_case" => format!("Some({})", value.as_bool().unwrap()),
-        "chain" => match value.as_str().unwrap() {
+        "chain" | "kind" => match value.as_str().unwrap() {
             "hair" => "Some(crate::chains::Kind::Hair)".into(),
             "skirt" => "Some(crate::chains::Kind::Skirt)".into(),
             "cloth" => "Some(crate::chains::Kind::Cloth)".into(),
             other => panic!("unknown chain kind {other}"),
         },
+        "chains" => {
+            let rules=value.as_table().unwrap().iter().map(|(key,value)|{
+                let rule=value.as_table().unwrap();
+                for field in rule.keys(){
+                    assert!(matches!(field.as_str(),"name"|"pattern"|"unsided"|"kind"),"unknown chain field {field}");
+                }
+                let name=rule["name"].as_str().unwrap();
+                let pattern=rule["pattern"].as_str().unwrap();
+                let unsided=rule.get("unsided").map_or("None".into(),|v|field("pattern",v));
+                let kind=rule.get("kind").map_or("None".into(),|v|field("kind",v));
+                format!("({key:?}.into(), super::ChainRule{{name:{name:?}.into(),pattern:{pattern:?}.into(),unsided:{unsided},kind:{kind}}})")
+            }).collect::<Vec<_>>();
+            format!("std::collections::BTreeMap::from([{}])", rules.join(","))
+        }
         "side" => format!("Some(Sides{{{}}})", fields(value.as_table().unwrap())),
         "format" => format!("Formats{{{}}}", fields(value.as_table().unwrap())),
         "bones" => {

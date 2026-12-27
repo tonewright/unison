@@ -167,3 +167,39 @@ fn lower_limb_twists_defer_even_with_an_exact_target() {
         );
     }
 }
+
+#[test]
+fn separate_anchors_keep_their_strands_even_when_addresses_repeat() {
+    use unison::chains::{Chains, Kind, Status};
+    let mut bones = rig(&["hair 3.2.L", "hips", "hair 3.1.L", "hair 3.1.L", "head"])
+        .bones()
+        .to_vec();
+    for (bone, parent) in bones
+        .iter_mut()
+        .zip([Some(2), None, Some(1), Some(4), None])
+    {
+        bone.parent = parent;
+    }
+    let rig = profiles::default().analyze_owned(Skeleton::new(bones).unwrap());
+    let unknown = Evidence {
+        role: Role::Unknown,
+        ..BODY
+    };
+    let rows = [unknown, BODY, unknown, unknown, BODY];
+    let chains = Chains::analyze(&rig, &rows, RULES.weights).unwrap();
+    assert_eq!(chains.groups().len(), 2);
+    assert_eq!(chains.groups()[0].anchor, Some(1));
+    assert_eq!(chains.groups()[0].members, [2, 0]);
+    assert_eq!(chains.groups()[1].anchor, Some(4));
+    assert!(
+        chains
+            .groups()
+            .iter()
+            .all(|g| g.kind == Some(Kind::Hair) && g.status == Status::Free)
+    );
+    let intake = Intake::new(&rig, &rows, RULES).unwrap();
+    assert_eq!(
+        intake.prepare(&rig, &[]).unwrap().representatives(),
+        [0, 1, 2, 3, 4]
+    );
+}

@@ -168,6 +168,39 @@ and `name = "Spine1"`. Fixed outputs precede variable numbering.
 The formatter checks every generated name by parsing it back. It reports
 unsupported roles or sides, invalid segments and conflicting spellings.
 
+### Two numbers on a local chain
+
+Use `[chains.FAMILY]` to preserve both the chain and the joint number.
+
+```toml
+[chains.hair]
+name = "Hair"
+pattern = "{name}_{chain:02}_{index:02}.{side}"
+unsided = "{name}_{chain:02}_{index:02}"
+kind = "hair"
+```
+
+Each template requires `{name}`, `{chain}` and `{index}` once each.
+Separate the two positive decimal numbers with literal text. Either order
+works. Include `{side}` for sided output. Add `unsided` to also support
+joints without a side. Both numbers use the same padding rules as segments.
+A family key must be distinct from all ordinary roles.
+
+`profile.analyze_label("hair 3.2.L").address()` on the default convention
+returns the hair family, left side, chain 3 and joint 2. Pass the address to
+`format_local` for translation. The profile above emits `Hair_03_02.L`.
+`NameResolution` alone identifies the family and side. The two numbers
+remain on each evidence row, including when multiple rules compete.
+The ordinary formatter refuses to guess missing numbers.
+
+A local number identifies a location on one rig. Direct matching and
+duplicate folding skip these rows. Set `kind` to `hair`, `skirt` or
+`cloth` to classify unknown joints for weighted analysis. Omit it for
+review-only groups like the default face family. They can be renamed,
+but automatic matching, position and ancestor fallbacks stay disabled.
+Explicit pairs and exclusions take precedence. Declare `review_prefixes`
+to catch malformed spellings that fall outside the numeric grammar.
+
 ### Twist, chain and pose semantics
 
 `twist_of` refers to an unnumbered limb role on the same side.

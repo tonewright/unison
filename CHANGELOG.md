@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added reversible local chain and joint addresses, optional side templates
+  and review-only groups for face labels.
 - Prevented local numbers and irregular twists from silently matching by
   spelling in the default profile. Added thigh and calf twist policies.
 - Added [author-defined bone naming](docs/NAMING.md), optional TOML input,

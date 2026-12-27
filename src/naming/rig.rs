@@ -1,4 +1,4 @@
-use super::{BoneIdentity, CompiledProfile, NameEvidence, NameResolution, Side};
+use super::{BoneIdentity, ChainAddress, CompiledProfile, NameEvidence, NameResolution, Side};
 use crate::{
     Skeleton,
     chains::{Kind, Role},
@@ -22,12 +22,24 @@ pub struct NameRow {
 }
 
 impl NameRow {
-    /// A naming tie or reserved control cannot supply an automatic match.
+    /// Complete address only for a single interpretation with two indices.
+    pub fn address(&self) -> Option<ChainAddress> {
+        let id = self.resolution.unique()?;
+        let numbers = self.evidence.first()?.numbers?;
+        Some(ChainAddress {
+            family: id.role.clone(),
+            side: id.side,
+            numbers,
+        })
+    }
+
+    /// Ties, reserved controls and review-only families block automatic matches.
     pub fn blocked(&self) -> bool {
-        matches!(
-            self.resolution,
-            NameResolution::Protected | NameResolution::Ambiguous(_)
-        )
+        self.local && self.chain.is_none() && self.resolution.unique().is_some()
+            || matches!(
+                self.resolution,
+                NameResolution::Protected | NameResolution::Ambiguous(_)
+            )
     }
 }
 
@@ -65,31 +77,34 @@ impl CompiledProfile {
         let rows = rig
             .bones()
             .iter()
-            .map(|b| {
-                let label = b.label().unwrap_or("");
-                let (resolution, evidence) = self.explain(label);
-                let id = resolution.unique();
-                let hints = id.and_then(|id| self.hints.get(&id.role));
-                let chain = hints.and_then(|h| h.chain);
-                let limb = id.zip(hints).and_then(|(id, h)| {
-                    Some(BoneIdentity {
-                        role: h.twist.clone()?,
-                        side: id.side,
-                        segment: None,
-                    })
-                });
-                let local = chain.is_some() || self.legacy && names::chain(label);
-                NameRow {
-                    resolution,
-                    evidence,
-                    chain,
-                    limb,
-                    local,
-                }
-            })
+            .map(|b| self.analyze_label(b.label().unwrap_or("")))
             .collect();
         rig.naming = Some(Arc::new((self.name().into(), rows)));
         NamedSkeleton(rig)
+    }
+    /// Resolve one label with local addresses and rig-independent role hints.
+    pub fn analyze_label(&self, label: &str) -> NameRow {
+        let (resolution, evidence) = self.explain(label);
+        let id = resolution.unique();
+        let hints = id.and_then(|id| self.hints.get(&id.role));
+        let chain = hints.and_then(|h| h.chain);
+        let limb = id.zip(hints).and_then(|(id, h)| {
+            Some(BoneIdentity {
+                role: h.twist.clone()?,
+                side: id.side,
+                segment: None,
+            })
+        });
+        let local = evidence.iter().any(|e| e.numbers.is_some())
+            || chain.is_some()
+            || self.legacy && names::chain(label);
+        NameRow {
+            resolution,
+            evidence,
+            chain,
+            limb,
+            local,
+        }
     }
 }
 
@@ -158,6 +173,9 @@ impl Skeleton {
     }
     pub(crate) fn pair(&self, i: usize) -> Option<((String, Option<u32>), usize)> {
         if let Some(row) = self.name_row(i) {
+            if row.local {
+                return None;
+            }
             let id = row.resolution.unique()?;
             return Some((
                 (id.role.as_str().to_owned(), id.segment),

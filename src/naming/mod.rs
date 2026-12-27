@@ -8,8 +8,9 @@ mod definition;
 pub mod profiles;
 mod rename;
 mod rig;
+mod template;
 pub use compile::{CompiledProfile, FormatError, ProfileError};
-pub use definition::{BoneRule, Formats, NamingProfile, Sides};
+pub use definition::{BoneRule, ChainRule, Formats, NamingProfile, Sides};
 pub use rename::{RenameIssue, RenameOptions, RenamePlan, RenameRow};
 pub use rig::{Detection, NameRow, NamedSkeleton, ProfileScore, detect};
 
@@ -50,10 +51,32 @@ pub struct BoneIdentity {
     pub segment: Option<u32>,
 }
 
+/// Two one-based local numbers in one skeleton. Matching numbers on two
+/// rigs provide no evidence that the underlying chains correspond.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct ChainNumbers {
+    /// Local chain number.
+    pub chain: u32,
+    /// Joint number within that chain.
+    pub joint: u32,
+}
+
+/// A reversible local label. The family identifies the naming rule.
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+pub struct ChainAddress {
+    /// Shared family key from the profile.
+    pub family: BoneRole,
+    /// Optional side given by the name.
+    pub side: Option<Side>,
+    /// Rig-local numbers.
+    pub numbers: ChainNumbers,
+}
+
 /// Result for one original label.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum NameResolution {
-    /// One distinct interpretation.
+    /// One distinct interpretation. For a local address this identifies
+    /// the family and side. See [NameRow::address] for both numbers.
     Recognized(BoneIdentity),
     /// Multiple distinct interpretations in identity order.
     Ambiguous(Vec<BoneIdentity>),
@@ -85,5 +108,7 @@ pub struct NameEvidence {
     pub alias: Option<usize>,
     /// Meaning produced by this rule.
     pub identity: BoneIdentity,
+    /// Both local indices when this hit comes from a two-number template.
+    pub numbers: Option<ChainNumbers>,
 }
 pub(crate) use rig::Key;

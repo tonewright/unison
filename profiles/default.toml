@@ -46,3 +46,10 @@ upper_arm_twist = { name = "upper arm twist", numbered = true, twist_of = "upper
 forearm_twist = { name = "forearm twist", numbered = true, twist_of = "forearm" }
 thigh_twist = { name = "thigh twist", numbered = true, twist_of = "thigh" }
 calf_twist = { name = "calf twist", numbered = true, twist_of = "calf" }
+
+# Both numbers are local to one rig. Face has no automatic strand policy.
+[chains]
+hair = { name = "hair", pattern = "{name} {chain}.{index}.{side}", unsided = "{name} {chain}.{index}", kind = "hair" }
+skirt = { name = "skirt", pattern = "{name} {chain}.{index}.{side}", unsided = "{name} {chain}.{index}", kind = "skirt" }
+cloth = { name = "cloth", pattern = "{name} {chain}.{index}.{side}", unsided = "{name} {chain}.{index}", kind = "cloth" }
+face = { name = "face", pattern = "{name} {chain}.{index}.{side}", unsided = "{name} {chain}.{index}" }
