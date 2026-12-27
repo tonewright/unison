@@ -11,11 +11,11 @@ Your application reads the rig, converts coordinates and applies the results.
 ## Install
 
 Unison 0.2.0 requires Rust 1.95 or later. Cargo fetches it from Git.
-Add [v0.2.0](https://github.com/tonewright/unison/tree/v0.2.0) to `Cargo.toml`.
+Add the commit behind [v0.2.0](https://github.com/tonewright/unison/tree/v0.2.0) to `Cargo.toml`.
 
 ```toml
 [dependencies]
-unison = { git = "https://github.com/tonewright/unison", tag = "v0.2.0" }
+unison = { git = "https://github.com/tonewright/unison", rev = "67c8961bb75da5ebd9e65475cace7fc6ba1afa9e" }
 ```
 
 If you also use Contour, use the [same Git revision](docs/DEPENDENCIES.md) for all its crates.

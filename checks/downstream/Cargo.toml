@@ -10,7 +10,7 @@ license = "GPL-3.0-or-later"
 [workspace]
 
 [dependencies]
-unison = { git = "https://github.com/tonewright/unison", rev = "15ab2f6b1299340c6db09b887c4f83d0374ea4d1" }
+unison = { git = "https://github.com/tonewright/unison", rev = "67c8961bb75da5ebd9e65475cace7fc6ba1afa9e" }
 contour-math = { git = "https://github.com/tonewright/contour", rev = "bd59b3a6f84f0dcda20d31dd82c4e67c1fcaf96c" }
 
 [dev-dependencies]
