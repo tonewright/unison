@@ -386,19 +386,77 @@ fn check_inheritance(dir: &Path) {
     assert_eq!(cases.len(), 12);
 }
 
-#[test]
-#[ignore = "runs isolated factory-startup Blender processes and writes synthetic fixtures under target"]
-fn blender_round_trip() {
+fn scene_dir(label: &str) -> std::path::PathBuf {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_millis();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("target")
-        .join(format!("blender-{stamp}-{}", std::process::id()));
+        .join(format!("blender-{label}-{stamp}-{}", std::process::id()));
     fs::create_dir_all(dir.parent().unwrap()).unwrap();
     fs::create_dir(&dir).unwrap();
     println!("Synthetic scene directory {}", dir.display());
+    dir
+}
+
+#[test]
+#[ignore = "runs Blender and checks a synthetic animation across two renames"]
+fn blender_naming_round_trip() {
+    use unison::{
+        Gap, Matcher, Outcome, Twists,
+        naming::{RenameOptions, RenamePlan, profiles},
+    };
+    let dir = scene_dir("names");
+    blender(&dir, "names_capture");
+    let source = profiles::default().analyze_owned(fixture(&dir, "Names").skeleton);
+    let forward = RenamePlan::from_named(&source, profiles::studio(), &RenameOptions::default());
+    let mut renamed = source.bones().to_vec();
+    for (bone, row) in renamed.iter_mut().zip(&forward.rows) {
+        bone.name.clone_from(&row.proposed);
+    }
+    let target = profiles::studio().analyze_owned(Skeleton::new(renamed).unwrap());
+    let matches = Matcher::from_named(&target)
+        .correspond_named(&source, &[], Twists::Defer)
+        .unwrap();
+    assert_eq!(matches.len(), 21);
+    for (i, outcome) in matches.iter().enumerate() {
+        let row = &source.rows()[i];
+        let expected = if row.blocked() {
+            Gap::NoCandidate
+        } else if row.local {
+            Gap::Chain
+        } else if row.limb.is_some() {
+            Gap::Twist
+        } else {
+            assert_eq!(outcome.structural_target(), Some(i));
+            continue;
+        };
+        assert!(matches!(outcome, Outcome::Unresolved {gap, ..} if *gap == expected));
+    }
+    let reverse = RenamePlan::from_named(&target, profiles::default(), &RenameOptions::default());
+    for (stage, plan) in [("studio", forward), ("restore", reverse)] {
+        assert_eq!(plan.order.len(), source.rows().len());
+        let mut file = BufWriter::new(fs::File::create(dir.join(format!("{stage}.tsv"))).unwrap());
+        for i in plan.order {
+            let row = &plan.rows[i];
+            writeln!(
+                file,
+                "{i}\t{}\t{}",
+                row.original.as_deref().unwrap(),
+                row.proposed.as_deref().unwrap()
+            )
+            .unwrap();
+        }
+        file.flush().unwrap();
+    }
+    blender(&dir, "names_check");
+}
+
+#[test]
+#[ignore = "runs isolated factory-startup Blender processes and writes synthetic fixtures under target"]
+fn blender_round_trip() {
+    let dir = scene_dir("motion");
     blender(&dir, "capture");
     check_inheritance(&dir);
     check_overlap(&dir);

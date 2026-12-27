@@ -235,6 +235,14 @@ def check():
 if not bpy.app.background or not __debug__:
     raise RuntimeError("Run as a background test with Python assertions enabled")
 started = time.perf_counter()
-{"capture": capture, "bake": bake, "check": check}[STAGE]()
+if STAGE in ("names_capture", "names_check"):
+    import naming
+
+    if STAGE == "names_capture":
+        naming.capture(DIR, export_rig)
+    else:
+        naming.check(DIR)
+else:
+    {"capture": capture, "bake": bake, "check": check}[STAGE]()
 (DIR / (STAGE + ".ok")).touch()
 print(f"Unison {STAGE} passed in {time.perf_counter() - started:.3f}s on Blender {bpy.app.version_string}")

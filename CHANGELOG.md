@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added single-row translation and a Studio profile. Rename previews flag
+  changes in strand kind or twist limb. Local names cannot supply IK landmarks.
+- Added a synthetic Blender rename round trip with animation, constraints
+  and skinning plus mixed naming benchmarks.
+
 - Added joint helper templates and typed review reasons. The default and
   legacy profiles keep pelvis and numbered neck segments distinct.
 

@@ -1,6 +1,6 @@
 # Blender round trip
 
-Run the optional test from the repository root with a local Blender
+Run the optional tests from the repository root with a local Blender
 installation. Set `BLENDER` to the executable or leave it unset to use
 `blender` on PATH. The verification script uses Blender's bundled NumPy.
 
@@ -22,6 +22,24 @@ and automatic script execution disabled. All test files are synthetic.
 | Direct | Matched turns, two forearm twists and a shorter hair chain |
 | Reach | Same proportions with two-link IK on both arms and both legs |
 | Short | IK with arms angled down at rest and reduced from 60 to 51 cm |
+
+## Naming round trip
+
+Run only the naming check with
+`cargo test --release --locked --offline --test blender blender_naming -- --ignored --nocapture`.
+The [fixture](../tests/blender/naming.py) saves a separate `Names.blend`
+with 21 parented bones, a skinned mesh, keyed motion and a rotation constraint.
+Rust reads the exported skeleton and checks correspondence, including
+deferred twists, local strands and a review-only face group. It supplies
+the ordered [rename plans](NAMING.md#inspect-decisions-and-preview-edits)
+for the Studio convention and the return to default.
+
+Blender applies each plan, saves and reloads the scene. The test verifies
+bone and vertex group names in order and the constraint target. It compares
+all pose matrix elements and mesh-local vertex coordinates at frames 1,
+6.5, 12, 18.25 and 23 with absolute tolerance `2e-6` for single-precision
+evaluation. The final names must equal the originals. Scene changes and
+file access stay in the test harness.
 
 ## Overlapping chains
 
