@@ -150,3 +150,48 @@ fn shared_role_keys_cannot_silently_change_limb_or_strand_kind() {
         );
     }
 }
+
+#[test]
+fn every_small_rename_order_is_safe_and_complete() {
+    // All four distinct destinations selected from five names, with every
+    // subset of source rows protected. Compare with repeated free-name scans.
+    let labels = ["A", "B", "C", "D"];
+    let pool = ["A", "B", "C", "D", "E"];
+    for perm in 0..120 {
+        let mut code = perm;
+        let mut available = pool.to_vec();
+        let dest = std::array::from_fn::<_, 4, _>(|_| {
+            let n = available.len();
+            let next = available.remove(code % n);
+            code /= n;
+            next
+        });
+        for mask in 0..16 {
+            let protected = (0..4).filter(|i| mask & (1 << i) != 0).collect();
+            let plan = plan(&labels, &dest, protected);
+            let mut actual = labels;
+            for &i in &plan.order {
+                assert!(plan.rows[i].issue.is_none());
+                assert!(!actual.contains(&dest[i]));
+                actual[i] = dest[i];
+            }
+            let mut expected = labels;
+            while let Some(i) =
+                (0..4).find(|&i| mask & (1 << i) == 0 && !expected.contains(&dest[i]))
+            {
+                expected[i] = dest[i];
+            }
+            assert_eq!(actual, expected, "{dest:?}, mask {mask}");
+        }
+    }
+}
+
+#[test]
+fn all_claimants_of_an_occupied_duplicate_name_stay_blocked() {
+    let moves = plan(&["A", "A", "B", "B", "A", "C"], &["B", "D", "A"], vec![]);
+    assert!(moves.order.is_empty());
+    for row in &moves.rows[..5] {
+        assert_eq!(row.issue, Some(RenameIssue::Duplicate));
+    }
+    assert_eq!(moves.rows[5].issue, Some(RenameIssue::Occupied));
+}

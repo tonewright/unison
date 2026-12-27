@@ -131,79 +131,87 @@ impl RenamePlan {
                 issue,
             });
         }
-        let mut counts = HashMap::with_capacity(n);
-        for row in &rows {
-            if row.proposed != row.original
-                && let Some(name) = &row.proposed
-            {
-                *counts.entry(name.as_str()).or_insert(0usize) += 1;
-            }
-        }
-        let mut next = vec![None; n];
-        let mut done = vec![true; n];
-        let mut conflicts = vec![];
-        for (i, row) in rows.iter().enumerate() {
-            let Some(name) = &row.proposed else { continue };
-            if row.proposed == row.original {
-                continue;
-            }
-            if counts[name.as_str()] > 1 {
-                conflicts.push((i, RenameIssue::Duplicate));
-                continue;
-            }
-            match owners.get(name.as_str()) {
-                Some(None) => {
-                    conflicts.push((i, RenameIssue::Occupied));
-                    continue;
-                }
-                Some(&owner) => next[i] = owner,
-                None => (),
-            }
-            done[i] = false;
-        }
-        for (i, issue) in conflicts {
-            rows[i].issue = Some(issue);
-        }
-        // Every remaining change has at most one owner and one claimant.
-        // Walk dependencies iteratively, emitting the vacating row first.
-        let mut order = vec![];
-        let mut path: Vec<usize> = vec![];
-        let mut visiting = vec![false; n];
-        for start in 0..n {
-            if done[start] {
-                continue;
-            }
-            let mut cursor = Some(start);
-            let mut blocked = false;
-            while let Some(i) = cursor {
-                if done[i] {
-                    blocked = rows[i].issue.is_some() || rows[i].original == rows[i].proposed;
-                    break;
-                }
-                if visiting[i] {
-                    while let Some(j) = path.pop() {
-                        rows[j].issue = Some(RenameIssue::Cycle);
-                        done[j] = true;
-                        if j == i {
-                            break;
-                        }
-                    }
-                    blocked = true;
-                    break;
-                }
-                visiting[i] = true;
-                path.push(i);
-                cursor = next[i];
-            }
-            while let Some(i) = path.pop() {
-                done[i] = true;
-                if blocked {
-                    rows[i].issue = Some(RenameIssue::Occupied)
-                } else {
-                    order.push(i)
-                }
-            }
-        }
+        let order = schedule(&mut rows, owners);
         Self { rows, order }
     }
+}
+
+#[derive(Clone, Copy)]
+enum Change {
+    Stay,
+    Move(Option<usize>),
+    Blocked(RenameIssue),
+    Visiting,
+    Vacated,
+}
+
+fn dependencies(rows: &[RenameRow], owners: HashMap<&str, Option<usize>>) -> Vec<Change> {
+    let mut changes = vec![Change::Stay; rows.len()];
+    let mut claims = HashMap::with_capacity(rows.len());
+    for (i, row) in rows.iter().enumerate() {
+        let Some(name) = row.proposed.as_deref() else {
+            continue;
+        };
+        if row.original.as_deref() == Some(name) {
+            continue;
+        }
+        // Duplicate takes precedence over occupancy even on a third claim.
+        changes[i] = if let Some(other) = claims.insert(name, i) {
+            changes[other] = Change::Blocked(RenameIssue::Duplicate);
+            Change::Blocked(RenameIssue::Duplicate)
+        } else {
+            match owners.get(name) {
+                Some(None) => Change::Blocked(RenameIssue::Occupied),
+                Some(&owner) => Change::Move(owner),
+                None => Change::Move(None),
+            }
+        };
+    }
+    changes
+}
+
+fn schedule(rows: &mut [RenameRow], owners: HashMap<&str, Option<usize>>) -> Vec<usize> {
+    let mut changes = dependencies(rows, owners);
+    let mut order = Vec::new();
+    let mut path = Vec::new();
+    // With duplicate destinations removed, each move has at most one
+    // predecessor and one successor. A cycle therefore spans the entire
+    // current path. A path ending at a previously vacated row is safe.
+    for start in 0..rows.len() {
+        if !matches!(changes[start], Change::Move(_)) {
+            continue;
+        }
+        let mut cursor = Some(start);
+        let mut result = Change::Vacated;
+        while let Some(i) = cursor {
+            match changes[i] {
+                Change::Move(next) => {
+                    changes[i] = Change::Visiting;
+                    path.push(i);
+                    cursor = next;
+                }
+                Change::Vacated => break,
+                Change::Visiting => {
+                    result = Change::Blocked(RenameIssue::Cycle);
+                    break;
+                }
+                Change::Stay | Change::Blocked(_) => {
+                    result = Change::Blocked(RenameIssue::Occupied);
+                    break;
+                }
+            }
+        }
+        while let Some(i) = path.pop() {
+            changes[i] = result;
+            if matches!(result, Change::Vacated) {
+                order.push(i);
+            }
+        }
+    }
+    for (row, change) in rows.iter_mut().zip(changes) {
+        if let Change::Blocked(issue) = change {
+            row.issue = Some(issue);
+        }
+    }
+    order
 }
