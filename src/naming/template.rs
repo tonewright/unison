@@ -110,11 +110,16 @@ pub(super) fn pattern(
 
 /// Read the entire run. An eleventh digit cannot fit the supported widths.
 pub(super) fn number(text: &str) -> Option<(u32, &str)> {
-    let n = text.bytes().take(11).take_while(u8::is_ascii_digit).count();
-    if n == 0 || n > 10 {
-        return None;
+    let mut value = 0u32;
+    let mut len = 0;
+    for byte in text.bytes().take_while(u8::is_ascii_digit) {
+        if len == 10 {
+            return None;
+        }
+        value = value.checked_mul(10)?.checked_add(u32::from(byte - b'0'))?;
+        len += 1;
     }
-    Some((text[..n].parse().ok()?, &text[n..]))
+    (len > 0).then(|| (value, &text[len..]))
 }
 
 pub(super) fn padded(text: &str, tail: &str, width: usize) -> bool {

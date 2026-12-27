@@ -424,6 +424,15 @@ impl CompiledProfile {
         &mut nodes[node]
     }
 
+    // Most numbered labels produce one hit. Avoid allocating space for
+    // four evidence records per bone while still retaining every tie.
+    fn record(out: &mut Vec<NameEvidence>, evidence: NameEvidence) {
+        if out.is_empty() {
+            out.reserve_exact(1);
+        }
+        out.push(evidence);
+    }
+
     // The same traversal checks prefix reservations and numbered templates.
     // A longer reserved prefix overrides even a successful earlier hit.
     fn collect_unreserved(&self, key: &str, out: &mut Vec<NameEvidence>) -> Result<(), NameReview> {
@@ -447,16 +456,19 @@ impl CompiledProfile {
                             {
                                 let mut evidence = hit.evidence.clone();
                                 evidence.identity.segment = Some(segment);
-                                out.push(evidence);
+                                Self::record(out, evidence);
                             }
                         }
                     }
                     for (pattern, evidence) in &node.locals {
                         if let Some((chain, joint)) = pattern.read(text, n, tail) {
-                            out.push(NameEvidence {
-                                numbers: Some(ChainNumbers { chain, joint }),
-                                ..evidence.clone()
-                            });
+                            Self::record(
+                                out,
+                                NameEvidence {
+                                    numbers: Some(ChainNumbers { chain, joint }),
+                                    ..evidence.clone()
+                                },
+                            );
                         }
                     }
                 }

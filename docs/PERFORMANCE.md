@@ -13,9 +13,16 @@ use `cargo bench --locked --offline --bench animation` with its target name.
 | [animation](../benches/animation.rs) | Run long clips with and without contacts | [Median and tail latency](pose.md#animation-benchmark) |
 
 The preview benchmark also measures [profile](NAMING.md) analysis and
-cached correspondence on 256 and 4,096 numbered aliases. Setup includes
+cached correspondence on 256, 512 and 4,096 numbered aliases. Setup includes
 cloning the source. The repeated preview reuses both analyzed rigs and
 the matcher. Keep these separate from the historical exact-label workload.
+
+A separate mixed workload has one numbered knee helper, one face group
+and two hair joints per four rows. Only the helper can match directly.
+The benchmark checks the expected match indices and requires every row
+to have a safe rename before timing repeated previews. Rename time includes
+formatting, inverse checks, collision detection and ordering. The cached
+preview skips three quarters of the rows by design. Compare like workloads.
 
 Record the commit, compiler, target, CPU and workload. Alternate baseline
 and candidate runs on the same machine. Compare output correctness before

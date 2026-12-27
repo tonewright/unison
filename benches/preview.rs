@@ -1,4 +1,4 @@
-//! Synthetic, exact-heavy direct correspondence. Run with cargo bench --bench preview.
+//! Synthetic correspondence and naming previews. Run with cargo bench --bench preview.
 //! No fixture files or dependencies. Report medians without timing assertions.
 
 mod support;
@@ -62,6 +62,59 @@ fn profiled(n: u32) {
     println!("{n} numbered aliases, source analysis {setup:?}, cached preview {preview:?}");
 }
 
+fn mixed(n: u32) {
+    use unison::naming::{RenameOptions, RenamePlan, profiles};
+    let src = profiles::default();
+    let dst = profiles::studio();
+    let rig = Skeleton::new(
+        (0..n)
+            .map(|i| {
+                let group = i / 4 + 1;
+                Bone::named(match i % 4 {
+                    0 => format!("knee helper {group}.R"),
+                    1 => format!("face {group}.1"),
+                    j => format!("hair {group}.{}.L", j - 1),
+                })
+            })
+            .collect(),
+    )
+    .unwrap();
+    let setup = median(16384 / n, || {
+        black_box(src.analyze(black_box(&rig)));
+    });
+    let named = src.analyze_owned(rig);
+    let rename = || RenamePlan::from_named(&named, dst, &RenameOptions::default());
+    let plan = rename();
+    assert_eq!(plan.order.len(), n as usize);
+    let target = dst.analyze_owned(
+        Skeleton::new(
+            plan.rows
+                .into_iter()
+                .map(|r| Bone::named(r.proposed.unwrap()))
+                .collect(),
+        )
+        .unwrap(),
+    );
+    let matcher = Matcher::from_named(&target);
+    let preview = || {
+        matcher
+            .correspond_named(&named, &[], Twists::Defer)
+            .unwrap()
+    };
+    for (i, outcome) in preview().iter().enumerate() {
+        assert_eq!(outcome.structural_target(), (i % 4 == 0).then_some(i));
+    }
+    let cached = median(131072 / n, || {
+        black_box(preview());
+    });
+    let edits = median(8192 / n, || {
+        black_box(rename());
+    });
+    println!(
+        "{n} mixed labels, source analysis {setup:?}, cached preview {cached:?}, rename {edits:?}"
+    );
+}
+
 fn main() {
     let one_shot = median(500, || {
         let a = rig(black_box(false));
@@ -81,6 +134,8 @@ fn main() {
     println!(
         "256 joints, median of seven batches. With construction {one_shot:?}, reused target {preview:?}"
     );
-    profiled(256);
-    profiled(4096);
+    for n in [256, 512, 4096] {
+        profiled(n);
+        mixed(n);
+    }
 }
