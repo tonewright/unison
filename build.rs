@@ -14,7 +14,7 @@ fn field(key: &str, value: &Value) -> String {
         "role" | "twist_of" | "pattern" | "center" | "center_numbered" => {
             format!("Some({})", text())
         }
-        "aliases" | "protected" | "protected_prefixes" => {
+        "aliases" | "protected" | "protected_prefixes" | "review_prefixes" => {
             let items = value
                 .as_array()
                 .unwrap()

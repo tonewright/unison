@@ -134,6 +134,9 @@ inherit bone rules and reservations.
   Other characters compare exactly. Unknown labels preserve case.
 - `protected` lists whole labels. `protected_prefixes` lists literal
   prefixes. Both take precedence over matching rules.
+- `review_prefixes` reserves a label only when no rule recognizes it.
+  The default uses these guards to prevent literal matching of malformed
+  or underspecified chain and twist labels. A manual pair is still valid.
 - `[bones.KEY]` defines a `BoneRule`. Keys and roles use ASCII letters,
   digits and underscores. Stems, aliases and side markers support Unicode.
   The preferred `name` is used for output. `aliases` are input stems.

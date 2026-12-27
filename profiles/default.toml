@@ -6,6 +6,12 @@ version = 1
 name = "unison"
 ignore_ascii_case = false
 
+# Unrecognized forms in these families require review, even on a literal hit.
+review_prefixes = [
+    "hair ", "skirt ", "cloth ", "face ",
+    "upper arm twist ", "forearm twist ", "thigh twist ", "calf twist ",
+]
+
 [side]
 left = "L"
 right = "R"
@@ -38,3 +44,5 @@ ring = { name = "ring", numbered = true }
 pinky = { name = "pinky", numbered = true }
 upper_arm_twist = { name = "upper arm twist", numbered = true, twist_of = "upper_arm" }
 forearm_twist = { name = "forearm twist", numbered = true, twist_of = "forearm" }
+thigh_twist = { name = "thigh twist", numbered = true, twist_of = "thigh" }
+calf_twist = { name = "calf twist", numbered = true, twist_of = "calf" }

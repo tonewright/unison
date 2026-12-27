@@ -120,6 +120,9 @@ pub struct NamingProfile {
     /// Reserved literal prefixes.
     #[cfg_attr(feature = "toml", serde(default))]
     pub protected_prefixes: Vec<String>,
+    /// Unrecognized labels starting with these prefixes are reserved for review.
+    #[cfg_attr(feature = "toml", serde(default))]
+    pub review_prefixes: Vec<String>,
     /// Named rules. Child entries replace entire parent entries by key.
     #[cfg_attr(feature = "toml", serde(default))]
     pub bones: BTreeMap<String, BoneRule>,
@@ -137,6 +140,7 @@ impl NamingProfile {
             ignore_ascii_case: None,
             protected: vec![],
             protected_prefixes: vec![],
+            review_prefixes: vec![],
             bones: BTreeMap::new(),
         }
     }
@@ -233,6 +237,7 @@ impl NamingProfile {
             merged
                 .protected_prefixes
                 .extend_from_slice(&p.protected_prefixes);
+            merged.review_prefixes.extend_from_slice(&p.review_prefixes);
             merged.bones.extend(p.bones.clone());
         }
         CompiledProfile::build(merged)

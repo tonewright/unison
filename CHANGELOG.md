@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Prevented local numbers and irregular twists from silently matching by
+  spelling in the default profile. Added thigh and calf twist policies.
 - Added [author-defined bone naming](docs/NAMING.md), optional TOML input,
   profile detection and rename previews. Matching, intake and pose setup
   share analyzed names. Plain skeletons retain the existing rules.

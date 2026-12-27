@@ -135,6 +135,7 @@ fn pattern(
 #[derive(Default, Debug)]
 struct Node {
     reserved: bool,
+    review: bool,
     next: HashMap<u8, usize>,
     endings: HashMap<String, Vec<Hit>>,
 }
@@ -221,6 +222,7 @@ impl CompiledProfile {
             || p.protected
                 .iter()
                 .chain(&p.protected_prefixes)
+                .chain(&p.review_prefixes)
                 .any(|s| invalid_text(s))
         {
             return Err(ProfileError::InvalidProfile(p.name.clone()));
@@ -247,6 +249,10 @@ impl CompiledProfile {
         for prefix in &p.protected_prefixes {
             let key = this.fold(prefix);
             Self::prefix(&mut this.prefixes, &key).reserved = true;
+        }
+        for prefix in &p.review_prefixes {
+            let key = this.fold(prefix);
+            Self::prefix(&mut this.prefixes, &key).review = true;
         }
         for (key, rule) in &rules {
             this.add_rule(key, rule, &formats, &sides)?;
@@ -385,7 +391,9 @@ impl CompiledProfile {
     // A longer reserved prefix overrides even a successful earlier hit.
     fn collect_unreserved(&self, key: &str, out: &mut Vec<NameEvidence>) -> bool {
         let mut node = &self.prefixes[0];
+        let mut review = false;
         for (pos, b) in key.bytes().enumerate() {
+            review |= node.review;
             if node.reserved {
                 return false;
             }
@@ -414,7 +422,7 @@ impl CompiledProfile {
             };
             node = &self.prefixes[next];
         }
-        !node.reserved
+        !(node.reserved || (review || node.review) && out.is_empty())
     }
 
     /// Parse one full label without trimming nonblank text.
