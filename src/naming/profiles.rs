@@ -48,7 +48,7 @@ bundled!(
 );
 
 /// Compatibility adapter for 0.1 normalization. Its definition describes
-/// canonical outputs. The historical import grammar runs before lookup.
+/// canonical outputs. Exact fixed spellings precede historical normalization.
 pub fn legacy() -> &'static CompiledProfile {
     static PROFILE: OnceLock<CompiledProfile> = OnceLock::new();
     PROFILE.get_or_init(|| {

@@ -201,6 +201,40 @@ but automatic matching, position and ancestor fallbacks stay disabled.
 Explicit pairs and exclusions take precedence. Declare `review_prefixes`
 to catch malformed spellings that fall outside the numeric grammar.
 
+### Joint helpers and separate segments
+
+Use `[helpers]` for joint keys and display stems. Under `[helper_format]`
+declare any of `front`, `mid`, `back` and `numbered`. Each placement applies
+to every declared joint on both sides. Only numbered helpers take an index.
+
+```toml
+[helpers]
+knee = "Hinge"
+
+[helper_format]
+front = "{side}_{name}_A"
+numbered = "{side}_{name}_{index:02}"
+```
+
+With L/R markers, `L_Hinge_A` corresponds to `knee front.L`.
+Use `BoneIdentity::helper()` for the joint, side and placement.
+The internal role encoding is opaque. Helper names establish no skin
+weights or rotation shares. Supply that evidence independently.
+
+Helpers require a direct match or a manual choice. The top-level
+`direct_only` list extends this policy to ordinary bone declaration keys.
+In the default convention `pelvis` and `hips` can coexist, as can `neck 2`
+and `neck`. A missing counterpart stays unresolved even when a nearby
+ancestor could have filled the gap. To collapse a segment, pair it explicitly.
+The legacy profile honors canonical fixed spellings before import aliases.
+Plain skeletons keep the original pelvis alias and neck segment fallback.
+
+Inspect `NameRow::review` alongside the original bone. It distinguishes
+reserved controls, unsupported forms, competing meanings and review-only
+local groups. For example, an unsided numbered arm twist requires review.
+No side is guessed. These reasons describe automatic matching restrictions.
+A uniquely recognized face group still has a reversible label.
+
 ### Twist, chain and pose semantics
 
 `twist_of` refers to an unnumbered limb role on the same side.

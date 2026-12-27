@@ -6,6 +6,20 @@ use crate::{
 };
 use std::{borrow::Cow, collections::HashSet, ops::Deref, sync::Arc};
 
+/// Why this row is ineligible for automatic correspondence.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum NameReview {
+    /// Explicitly reserved by the convention.
+    Protected,
+    /// Resembles a known family, but is malformed or lacks required fields.
+    UnsupportedForm,
+    /// Several possible identities.
+    Ambiguous,
+    /// Local address with no automatic strand policy.
+    LocalGroup,
+}
+
 /// Cached analysis for one row. The original spelling remains in the skeleton.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NameRow {
@@ -19,6 +33,10 @@ pub struct NameRow {
     pub chain: Option<Kind>,
     /// True for local chain labels, including the historical chain guard.
     pub local: bool,
+    /// Specific reason for blocking automatic matching.
+    pub review: Option<NameReview>,
+    /// Disallow positional guesses and inherited matches in intake.
+    pub direct_only: bool,
 }
 
 impl NameRow {
@@ -35,11 +53,7 @@ impl NameRow {
 
     /// Ties, reserved controls and review-only families block automatic matches.
     pub fn blocked(&self) -> bool {
-        self.local && self.chain.is_none() && self.resolution.unique().is_some()
-            || matches!(
-                self.resolution,
-                NameResolution::Protected | NameResolution::Ambiguous(_)
-            )
+        self.review.is_some()
     }
 }
 
@@ -84,7 +98,10 @@ impl CompiledProfile {
     }
     /// Resolve one label with local addresses and rig-independent role hints.
     pub fn analyze_label(&self, label: &str) -> NameRow {
-        let (resolution, evidence) = self.explain(label);
+        let (resolution, evidence, mut review) = match self.lookup(label) {
+            Ok((resolution, hits)) => (resolution, hits, None),
+            Err(reason) => (NameResolution::Protected, vec![], Some(reason)),
+        };
         let id = resolution.unique();
         let hints = id.and_then(|id| self.hints.get(&id.role));
         let chain = hints.and_then(|h| h.chain);
@@ -98,7 +115,17 @@ impl CompiledProfile {
         let local = evidence.iter().any(|e| e.numbers.is_some())
             || chain.is_some()
             || self.legacy && names::chain(label);
+        if matches!(resolution, NameResolution::Ambiguous(_)) {
+            review = Some(NameReview::Ambiguous);
+        } else if local && chain.is_none() && id.is_some() {
+            review = Some(NameReview::LocalGroup);
+        }
+        let direct_only = id.is_some_and(|id| {
+            id.helper().is_some() || evidence.iter().any(|e| self.direct_only.contains(&e.rule))
+        });
         NameRow {
+            direct_only,
+            review,
             resolution,
             evidence,
             chain,
@@ -124,6 +151,9 @@ impl Skeleton {
     }
     pub(crate) fn blocked(&self, i: usize) -> bool {
         self.name_row(i).is_some_and(NameRow::blocked)
+    }
+    pub(crate) fn direct_only(&self, i: usize) -> bool {
+        self.name_row(i).is_some_and(|row| row.direct_only)
     }
     pub(crate) fn local(&self, i: usize, label: &str) -> bool {
         self.name_row(i)
@@ -152,7 +182,9 @@ impl Skeleton {
     }
     pub(crate) fn role(&self, i: usize, role: Role) -> Role {
         match self.name_row(i) {
-            Some(row) if row.blocked() => Role::Protected,
+            Some(row) if row.blocked() || row.direct_only && !matches!(role, Role::Body(_)) => {
+                Role::Protected
+            }
             Some(row) if role == Role::Unknown => row.chain.map_or(role, Role::Strand),
             _ => role,
         }

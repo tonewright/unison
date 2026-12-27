@@ -5,14 +5,16 @@
 
 mod compile;
 mod definition;
+mod helper;
 pub mod profiles;
 mod rename;
 mod rig;
 mod template;
 pub use compile::{CompiledProfile, FormatError, ProfileError};
 pub use definition::{BoneRule, ChainRule, Formats, NamingProfile, Sides};
+pub use helper::{Helper, HelperPlacement};
 pub use rename::{RenameIssue, RenameOptions, RenamePlan, RenameRow};
-pub use rig::{Detection, NameRow, NamedSkeleton, ProfileScore, detect};
+pub use rig::{Detection, NameReview, NameRow, NamedSkeleton, ProfileScore, detect};
 
 use std::sync::Arc;
 

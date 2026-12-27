@@ -142,6 +142,15 @@ pub struct NamingProfile {
     /// Unrecognized labels starting with these prefixes are reserved for review.
     #[cfg_attr(feature = "toml", serde(default))]
     pub review_prefixes: Vec<String>,
+    /// Ordinary rule keys that must never fall back to proximity or inheritance.
+    #[cfg_attr(feature = "toml", serde(default))]
+    pub direct_only: Vec<String>,
+    /// Joint key to display stem for joint helpers.
+    #[cfg_attr(feature = "toml", serde(default))]
+    pub helpers: BTreeMap<String, String>,
+    /// Helper placement templates, keyed by front, mid, back or numbered.
+    #[cfg_attr(feature = "toml", serde(default))]
+    pub helper_format: BTreeMap<String, String>,
     /// Named rules. Child entries replace entire parent entries by key.
     #[cfg_attr(feature = "toml", serde(default))]
     pub bones: BTreeMap<String, BoneRule>,
@@ -163,6 +172,9 @@ impl NamingProfile {
             protected: vec![],
             protected_prefixes: vec![],
             review_prefixes: vec![],
+            direct_only: vec![],
+            helpers: BTreeMap::new(),
+            helper_format: BTreeMap::new(),
             bones: BTreeMap::new(),
             chains: BTreeMap::new(),
         }
@@ -261,6 +273,9 @@ impl NamingProfile {
                 .protected_prefixes
                 .extend_from_slice(&p.protected_prefixes);
             merged.review_prefixes.extend_from_slice(&p.review_prefixes);
+            merged.direct_only.extend_from_slice(&p.direct_only);
+            merged.helpers.extend(p.helpers.clone());
+            merged.helper_format.extend(p.helper_format.clone());
             merged.bones.extend(p.bones.clone());
             merged.chains.extend(p.chains.clone());
         }

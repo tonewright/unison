@@ -203,3 +203,138 @@ fn separate_anchors_keep_their_strands_even_when_addresses_repeat() {
         [0, 1, 2, 3, 4]
     );
 }
+
+#[test]
+fn separate_pelvis_and_neck_segments_never_collapse_during_intake() {
+    for p in [profiles::default(), profiles::legacy()] {
+        let a = p.analyze_owned(rig(&["hips", "pelvis", "neck", "neck 2", "knee back.L"]));
+        let b = p.analyze_owned(rig(&["neck", "hips", "knee front.L"]));
+        let direct = Matcher::from_named(&b)
+            .correspond_named(&a, &[], Twists::Defer)
+            .unwrap();
+        assert_eq!(direct[0].structural_target(), Some(1));
+        assert_eq!(direct[2].structural_target(), Some(0));
+        let intake = Intake::new(&b, &[BODY; 3], RULES).unwrap();
+        let prep = intake.prepare(&a, &[]).unwrap();
+        assert_eq!(prep.representatives(), [0, 1, 2, 3, 4]);
+        let result = prep.resolve(&[BODY; 5]).unwrap();
+        for i in [1, 3, 4] {
+            assert_eq!(direct[i].structural_target(), None);
+            assert!(matches!(result.rows[i], Decision::Review(_)));
+        }
+        let override_rows = Matcher::new(&b)
+            .correspond(
+                &a,
+                &[Choice::Pair {
+                    source: 3,
+                    target: 0,
+                }],
+                Twists::Defer,
+            )
+            .unwrap();
+        assert_eq!(
+            override_rows[3],
+            Outcome::Matched {
+                target: 0,
+                reason: Reason::Override
+            }
+        );
+        let same = Matcher::new(&a).correspond(&a, &[], Twists::Defer).unwrap();
+        assert!(
+            same.iter()
+                .enumerate()
+                .all(|(i, r)| r.structural_target() == Some(i))
+        );
+    }
+    let plain = Matcher::new(&rig(&["neck", "hips"]))
+        .correspond(&rig(&["neck 2", "pelvis"]), &[], Twists::Defer)
+        .unwrap();
+    assert_eq!(
+        plain[0],
+        Outcome::Matched {
+            target: 0,
+            reason: Reason::Segment
+        }
+    );
+    assert_eq!(
+        plain[1],
+        Outcome::Matched {
+            target: 1,
+            reason: Reason::Alias
+        }
+    );
+}
+
+#[test]
+fn review_reasons_distinguish_malformed_and_manual_only_groups() {
+    use unison::naming::NameReview;
+    for p in [profiles::default(), profiles::legacy()] {
+        for label in [
+            "upper arm twist 1",
+            "upper arm twist 1 2",
+            "calf twist 0.L",
+            "neck 0",
+            "knee helper 0.L",
+            "cloth 1.0.L",
+        ] {
+            let row = p.analyze_label(label);
+            assert_eq!(row.review, Some(NameReview::UnsupportedForm), "{label}");
+            assert!(row.blocked());
+        }
+        assert_eq!(
+            p.analyze_label("face 8.3.L").review,
+            Some(NameReview::LocalGroup)
+        );
+    }
+    assert_eq!(
+        profiles::rigify().analyze_label("MCH-arm.L").review,
+        Some(NameReview::Protected)
+    );
+}
+
+#[test]
+fn lower_twists_require_evidence_and_helper_drivers_keep_weight_shares() {
+    use unison::pose::{Binding, bindings};
+    let p = profiles::default();
+    let a = p.analyze_owned(rig(&[
+        "thigh.L",
+        "thigh twist 2.L",
+        "knee front.L",
+        "calf.L",
+    ]));
+    let b = p.analyze_owned(rig(&["thigh twist 1.L", "thigh.L", "thigh twist 2.R"]));
+    let policy = Twists::Nearest {
+        same_name_within: 0.,
+    };
+    let rows = Matcher::new(&b).correspond(&a, &[], policy).unwrap();
+    assert_eq!(
+        rows[1],
+        Outcome::Ambiguous {
+            reason: Reason::NearestOnLimb,
+            candidates: vec![0, 1]
+        }
+    );
+    let missing = p.analyze_owned(Skeleton::new(vec![Bone::named("thigh twist 2.L")]).unwrap());
+    assert_eq!(
+        Matcher::new(&missing).correspond(&a, &[], policy).unwrap()[1],
+        Outcome::Unresolved {
+            gap: Gap::MissingHead,
+            ancestor: None
+        }
+    );
+    let drivers = bindings(
+        &a,
+        &[Some(0), None, None, Some(1)],
+        &[Role::Body(0); 4],
+        |_, j| Some(if j == 0 { 3. } else { 1. }),
+    )
+    .unwrap();
+    assert_eq!(drivers[1], Binding::Twist { below: 3 });
+    assert_eq!(
+        drivers[2],
+        Binding::Helper {
+            below: 3,
+            share: 0.25
+        }
+    );
+}

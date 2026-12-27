@@ -14,7 +14,7 @@ fn field(key: &str, value: &Value) -> String {
         "role" | "twist_of" | "pattern" | "center" | "center_numbered" => {
             format!("Some({})", text())
         }
-        "aliases" | "protected" | "protected_prefixes" | "review_prefixes" => {
+        "aliases" | "protected" | "protected_prefixes" | "review_prefixes" | "direct_only" => {
             let items = value
                 .as_array()
                 .unwrap()
@@ -34,6 +34,15 @@ fn field(key: &str, value: &Value) -> String {
             "cloth" => "Some(crate::chains::Kind::Cloth)".into(),
             other => panic!("unknown chain kind {other}"),
         },
+        "helpers" | "helper_format" => {
+            let pairs = value
+                .as_table()
+                .unwrap()
+                .iter()
+                .map(|(key, v)| format!("({key:?}.into(),{:?}.into())", v.as_str().unwrap()))
+                .collect::<Vec<_>>();
+            format!("std::collections::BTreeMap::from([{}])", pairs.join(","))
+        }
         "chains" => {
             let rules=value.as_table().unwrap().iter().map(|(key,value)|{
                 let rule=value.as_table().unwrap();

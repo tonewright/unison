@@ -1,3 +1,4 @@
+use super::NameReview;
 use super::{BoneIdentity, BoneRole, BoneRule, NameEvidence, NameResolution, NamingProfile, Side};
 use super::{
     ChainAddress, ChainNumbers, ChainRule,
@@ -103,6 +104,7 @@ pub struct CompiledProfile {
     prefixes: Vec<Node>,
     outputs: HashMap<(BoneRole, Option<Side>), Outputs>,
     protected: HashSet<String>,
+    pub(super) direct_only: HashSet<BoneRole>,
     locals: HashMap<(BoneRole, Option<Side>), LocalPattern>,
     pub(super) hints: HashMap<BoneRole, Hints>,
 }
@@ -138,7 +140,14 @@ impl CompiledProfile {
     pub(super) fn build(mut profile: NamingProfile) -> Result<Self, ProfileError> {
         let rules = std::mem::take(&mut profile.bones);
         let chains = std::mem::take(&mut profile.chains);
+        let helpers = std::mem::take(&mut profile.helpers);
+        let placements = std::mem::take(&mut profile.helper_format);
         let mut this = Self {
+            direct_only: profile
+                .direct_only
+                .iter()
+                .map(|k| BoneRole::new(k))
+                .collect(),
             definition: profile,
             legacy: false,
             exact: HashMap::new(),
@@ -190,9 +199,36 @@ impl CompiledProfile {
             let key = this.fold(prefix);
             Self::prefix(&mut this.prefixes, &key).review = true;
         }
-        for (key, rule) in &rules {
-            this.add_rule(key, rule, &formats, &sides)?;
+        for key in &p.direct_only {
+            if !rules
+                .get(key)
+                .is_some_and(|rule| rule.chain.is_none() && rule.twist_of.is_none())
+            {
+                return Err(ProfileError::Rule(
+                    key.clone(),
+                    "direct_only requires an ordinary rule",
+                ));
+            }
         }
+        for (key, rule) in &rules {
+            this.add_rule(key, rule, &formats, &sides, None)?;
+        }
+        if helpers.is_empty() != placements.is_empty() {
+            return Err(ProfileError::InvalidProfile(this.name().into()));
+        }
+        for (joint, name) in &helpers {
+            for (form, pattern) in &placements {
+                let role = super::helper::helper_role(joint, form)?;
+                let rule = BoneRule {
+                    pattern: Some(pattern.clone()),
+                    numbered: form == "numbered",
+                    ..BoneRule::new(name)
+                };
+                this.add_rule(joint, &rule, &formats, &sides, Some(role))?;
+            }
+        }
+        this.definition.helpers = helpers;
+        this.definition.helper_format = placements;
 
         for (family, rule) in &chains {
             this.add_chain(family, rule, &sides)?;
@@ -209,6 +245,7 @@ impl CompiledProfile {
         rule: &BoneRule,
         formats: &[String; 4],
         sides: &[(Option<Side>, Option<String>)],
+        helper: Option<BoneRole>,
     ) -> Result<(), ProfileError> {
         let error = |msg| ProfileError::Rule(key.to_owned(), msg);
         let role = rule.role.as_deref().unwrap_or(key);
@@ -225,7 +262,7 @@ impl CompiledProfile {
         {
             return Err(error("invalid segment or offset"));
         }
-        let role = BoneRole::new(role);
+        let role = helper.unwrap_or_else(|| BoneRole::new(role));
         let hints = Hints {
             twist: rule.twist_of.as_deref().map(BoneRole::new),
             chain: rule.chain,
@@ -389,13 +426,13 @@ impl CompiledProfile {
 
     // The same traversal checks prefix reservations and numbered templates.
     // A longer reserved prefix overrides even a successful earlier hit.
-    fn collect_unreserved(&self, key: &str, out: &mut Vec<NameEvidence>) -> bool {
+    fn collect_unreserved(&self, key: &str, out: &mut Vec<NameEvidence>) -> Result<(), NameReview> {
         let mut node = &self.prefixes[0];
         let mut review = false;
         for (pos, b) in key.bytes().enumerate() {
             review |= node.review;
             if node.reserved {
-                return false;
+                return Err(NameReview::Protected);
             }
             if b.is_ascii_digit() && (!node.endings.is_empty() || !node.locals.is_empty()) {
                 let text = &key[pos..];
@@ -429,7 +466,13 @@ impl CompiledProfile {
             };
             node = &self.prefixes[next];
         }
-        !(node.reserved || (review || node.review) && out.is_empty())
+        if node.reserved {
+            return Err(NameReview::Protected);
+        }
+        if (review || node.review) && out.is_empty() {
+            return Err(NameReview::UnsupportedForm);
+        }
+        Ok(())
     }
 
     /// Parse one full label without trimming nonblank text.
@@ -440,11 +483,20 @@ impl CompiledProfile {
     /// Return all matching rules in stable identity, rule and alias order.
     /// Multiple hits for one identity do not make a tie.
     pub fn explain(&self, label: &str) -> (NameResolution, Vec<NameEvidence>) {
+        self.lookup(label)
+            .unwrap_or_else(|_| (NameResolution::Protected, vec![]))
+    }
+
+    pub(super) fn lookup(
+        &self,
+        label: &str,
+    ) -> Result<(NameResolution, Vec<NameEvidence>), NameReview> {
         if label.trim().is_empty() {
-            return (NameResolution::Unnamed, vec![]);
+            return Ok((NameResolution::Unnamed, vec![]));
         }
         let normalized;
-        let label = if self.legacy {
+        // Explicit canonical names must survive historical shortcuts such as pelvis to hips.
+        let label = if self.legacy && !self.exact.contains_key(label) {
             normalized = crate::names::word(label);
             &normalized
         } else {
@@ -452,17 +504,15 @@ impl CompiledProfile {
         };
         let key = self.fold(label);
         if self.protected.contains(key.as_ref()) {
-            return (NameResolution::Protected, vec![]);
+            return Err(NameReview::Protected);
         }
         let mut hits = self.exact.get(key.as_ref()).cloned().unwrap_or_default();
-        if !self.collect_unreserved(&key, &mut hits) {
-            return (NameResolution::Protected, vec![]);
-        }
+        self.collect_unreserved(&key, &mut hits)?;
         hits.sort_unstable_by(|a, b| {
             (&a.identity, &a.rule, a.alias).cmp(&(&b.identity, &b.rule, b.alias))
         });
         let Some(first) = hits.first() else {
-            return (NameResolution::Unknown, hits);
+            return Ok((NameResolution::Unknown, hits));
         };
         let result = if hits.last().unwrap().identity == first.identity {
             NameResolution::Recognized(first.identity.clone())
@@ -471,7 +521,7 @@ impl CompiledProfile {
             ids.dedup();
             NameResolution::Ambiguous(ids)
         };
-        (result, hits)
+        Ok((result, hits))
     }
 
     /// Translate a local address, preserving both indices and side. An

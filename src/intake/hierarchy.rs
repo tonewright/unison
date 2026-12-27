@@ -228,6 +228,7 @@ impl Prepared<'_, '_> {
                 || root >= self.direct.len()
                 || self.rig.bones()[root].parent.is_some()
                 || self.rig.blocked(root)
+                || self.rig.direct_only(root)
                 || !matches!(self.direct[root], Outcome::Unresolved { .. })
                 || self
                     .direct

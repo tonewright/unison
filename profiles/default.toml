@@ -5,11 +5,14 @@
 version = 1
 name = "unison"
 ignore_ascii_case = false
+direct_only = ["pelvis", "neck_segment"]
 
 # Unrecognized forms in these families require review, even on a literal hit.
 review_prefixes = [
     "hair ", "skirt ", "cloth ", "face ",
-    "upper arm twist ", "forearm twist ", "thigh twist ", "calf twist ",
+    "hip helper ", "knee helper ", "ankle helper ",
+    "shoulder helper ", "elbow helper ", "wrist helper ",
+    "neck ", "upper arm twist ", "forearm twist ", "thigh twist ", "calf twist ",
 ]
 
 [side]
@@ -24,10 +27,12 @@ numbered = "{name} {index}.{side}"
 
 [bones]
 hips = { name = "hips", sided = false }
+pelvis = { name = "pelvis", sided = false }
 spine_1 = { name = "spine 1", sided = false, role = "spine", segment = 1 }
 spine_2 = { name = "spine 2", sided = false, role = "spine", segment = 2 }
 chest = { name = "chest", sided = false }
 neck = { name = "neck", sided = false }
+neck_segment = { name = "neck", role = "neck", sided = false, numbered = true }
 head = { name = "head", sided = false }
 clavicle = { name = "clavicle" }
 upper_arm = { name = "upper arm" }
@@ -53,3 +58,17 @@ hair = { name = "hair", pattern = "{name} {chain}.{index}.{side}", unsided = "{n
 skirt = { name = "skirt", pattern = "{name} {chain}.{index}.{side}", unsided = "{name} {chain}.{index}", kind = "skirt" }
 cloth = { name = "cloth", pattern = "{name} {chain}.{index}.{side}", unsided = "{name} {chain}.{index}", kind = "cloth" }
 face = { name = "face", pattern = "{name} {chain}.{index}.{side}", unsided = "{name} {chain}.{index}" }
+
+[helpers]
+hip = "hip"
+knee = "knee"
+ankle = "ankle"
+shoulder = "shoulder"
+elbow = "elbow"
+wrist = "wrist"
+
+[helper_format]
+front = "{name} front.{side}"
+mid = "{name} mid.{side}"
+back = "{name} back.{side}"
+numbered = "{name} helper {index}.{side}"

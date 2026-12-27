@@ -264,7 +264,7 @@ impl<'a> Intake<'a> {
         let mut positions = [Positions::default(), Positions::default()];
         let sides: Vec<_> = (0..rows.len()).map(|i| target.side(i)).collect();
         for (i, row) in rows.iter().enumerate() {
-            if target.role(i, row.role) == Role::Protected {
+            if target.role(i, row.role) == Role::Protected || target.direct_only(i) {
                 continue;
             }
             let index = &mut positions[matches!(row.role, Role::Body(_)) as usize];
@@ -429,7 +429,10 @@ impl<'a> Intake<'a> {
             }
             Outcome::Unresolved { gap, .. } => *gap,
         };
-        if matches!(gap, Gap::MissingHead | Gap::DistanceOverflow) || role == Role::Protected {
+        if matches!(gap, Gap::MissingHead | Gap::DistanceOverflow)
+            || role == Role::Protected
+            || source.direct_only(i)
+        {
             return Ok(Decision::Review(Issue::Gap(gap)));
         }
         if let Some(Offer {

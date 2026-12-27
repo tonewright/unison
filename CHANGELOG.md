@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added joint helper templates and typed review reasons. The default and
+  legacy profiles keep pelvis and numbered neck segments distinct.
+
 - Added reversible local chain and joint addresses, optional side templates
   and review-only groups for face labels.
 - Prevented local numbers and irregular twists from silently matching by
