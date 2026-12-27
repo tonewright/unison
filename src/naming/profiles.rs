@@ -37,6 +37,11 @@ pub fn default() -> &'static CompiledProfile {
 }
 /// Canonical Unison profile, the same instance as [default].
 pub use default as unison;
+bundled!(
+    studio,
+    "studio",
+    "Example project with helpers and local groups."
+);
 bundled!(generic, "generic", "Generic humanoid labels.");
 bundled!(mixamo, "mixamo", "Namespaced Mixamo labels.");
 bundled!(rigify, "rigify", "Selected Rigify deform labels.");

@@ -98,3 +98,55 @@ fn long_numbered_dependency_chain_stays_off_the_stack() {
     let result = RenamePlan::build(&rig, &profile(0), &profile(-1), &RenameOptions::default());
     assert!(result.order.into_iter().eq((0..n).rev()));
 }
+
+#[test]
+fn studio_round_trip_keeps_roles_and_surfaces_irregular_forms() {
+    let labels = [
+        ("hips", "BN_Root"),
+        ("pelvis", "BN_Pelvis"),
+        ("neck", "BN_Neck"),
+        ("neck 2", "BN_Neck_02"),
+        ("thigh twist 3.L", "BN_L_FemurRoll_03"),
+        ("calf twist 1.R", "BN_R_ShinRoll_01"),
+        ("knee mid.L", "BN_L_Knee_M"),
+        ("wrist helper 2.R", "BN_R_Wrist_H02"),
+        ("hair 12.3.L", "BN_L_Lock_03_C12"),
+        ("face 4.1", "BN_Face_01_C04"),
+    ];
+    let src = profiles::default();
+    let dst = profiles::studio();
+    let rig = Skeleton::new(
+        labels
+            .iter()
+            .map(|(name, _)| Bone::named(*name))
+            .chain([Bone::named("upper arm twist 1 2")])
+            .collect(),
+    )
+    .unwrap();
+    let plan = RenamePlan::build(&rig, src, dst, &RenameOptions::default());
+    assert_eq!(plan.order.len(), labels.len());
+    for (row, (from, to)) in plan.rows.iter().zip(labels) {
+        assert_eq!(row.original.as_deref(), Some(from));
+        assert_eq!(row.proposed.as_deref(), Some(to));
+        assert_eq!(src.translate(&dst.analyze_label(to)).unwrap(), from);
+    }
+    let last = plan.rows.last().unwrap();
+    assert_eq!(last.original.as_deref(), Some("upper arm twist 1 2"));
+    assert_eq!(last.issue, Some(RenameIssue::UnsupportedForm));
+    assert!(last.proposed.is_none());
+}
+
+#[test]
+fn shared_role_keys_cannot_silently_change_limb_or_strand_kind() {
+    let mut profile = profiles::studio().definition().clone();
+    profile.chains.get_mut("hair").unwrap().kind = None;
+    profile.bones.get_mut("thigh_twist").unwrap().twist_of = Some("calf".into());
+    let dst = profile.compile().unwrap();
+    for label in ["hair 1.2.L", "thigh twist 2.R"] {
+        let row = profiles::default().analyze_label(label);
+        assert_eq!(
+            dst.translate(&row),
+            Err(RenameIssue::Format(FormatError::Conflict))
+        );
+    }
+}

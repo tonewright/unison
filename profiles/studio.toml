@@ -1,5 +1,6 @@
 version = 1
 name = "Studio"
+direct_only = ["pelvis", "neck_segment"]
 protected_prefixes = ["CTRL_"]
 
 [side]
@@ -9,6 +10,7 @@ right = "R"
 [format]
 sided = "BN_{side}_{name}"
 center = "BN_{name}"
+center_numbered = "BN_{name}_{index:02}"
 numbered = "BN_{side}_{name}_{index:02}"
 
 [bones.hips]
@@ -32,3 +34,55 @@ numbered = true
 name = "Curl"
 numbered = true
 chain = "hair"
+
+[bones.pelvis]
+name = "Pelvis"
+sided = false
+
+[bones.neck]
+name = "Neck"
+sided = false
+
+[bones.neck_segment]
+name = "Neck"
+role = "neck"
+numbered = true
+sided = false
+
+[bones.thigh]
+name = "Femur"
+
+[bones.thigh_twist]
+name = "FemurRoll"
+numbered = true
+twist_of = "thigh"
+
+[bones.calf]
+name = "Shin"
+
+[bones.calf_twist]
+name = "ShinRoll"
+numbered = true
+twist_of = "calf"
+
+[helpers]
+knee = "Knee"
+wrist = "Wrist"
+
+[helper_format]
+front = "BN_{side}_{name}_A"
+mid = "BN_{side}_{name}_M"
+back = "BN_{side}_{name}_P"
+numbered = "BN_{side}_{name}_H{index:02}"
+
+# Write the joint before the chain.
+[chains.hair]
+name = "Lock"
+pattern = "BN_{side}_{name}_{index:02}_C{chain:02}"
+unsided = "BN_{name}_{index:02}_C{chain:02}"
+kind = "hair"
+
+[chains.face]
+name = "Face"
+pattern = "BN_{side}_{name}_{index:02}_C{chain:02}"
+unsided = "BN_{name}_{index:02}_C{chain:02}"

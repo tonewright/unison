@@ -36,7 +36,7 @@ pub enum FormatError {
     Unsupported,
     /// Number required, out of range or unexpected.
     Segment,
-    /// Output would be protected or would not resolve uniquely to the input.
+    /// Protected, ambiguous or semantically inconsistent output.
     Conflict,
 }
 impl fmt::Display for ProfileError {
@@ -59,7 +59,7 @@ impl fmt::Display for FormatError {
         f.write_str(match self {
             Self::Unsupported => "unsupported bone role or side",
             Self::Segment => "missing, unexpected or out-of-range segment",
-            Self::Conflict => "spelling is reserved or does not identify this bone uniquely",
+            Self::Conflict => "spelling is reserved, ambiguous or changes the meaning of this bone",
         })
     }
 }

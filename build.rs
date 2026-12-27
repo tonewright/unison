@@ -5,6 +5,35 @@
 use std::{env, fs, path::PathBuf};
 use toml::{Table, Value};
 
+fn map(value: &Value, render: impl Fn(&Value) -> String) -> String {
+    let pairs = value
+        .as_table()
+        .unwrap()
+        .iter()
+        .map(|(key, value)| format!("({key:?}.into(),{})", render(value)))
+        .collect::<Vec<_>>();
+    format!("std::collections::BTreeMap::from([{}])", pairs.join(","))
+}
+
+fn chain_rule(value: &Value) -> String {
+    let rule = value.as_table().unwrap();
+    for key in rule.keys() {
+        assert!(
+            matches!(key.as_str(), "name" | "pattern" | "unsided" | "kind"),
+            "unknown chain field {key}"
+        );
+    }
+    let name = rule["name"].as_str().unwrap();
+    let pattern = rule["pattern"].as_str().unwrap();
+    let unsided = rule
+        .get("unsided")
+        .map_or("None".into(), |v| field("pattern", v));
+    let kind = rule.get("kind").map_or("None".into(), |v| field("kind", v));
+    format!(
+        "super::ChainRule{{name:{name:?}.into(),pattern:{pattern:?}.into(),unsided:{unsided},kind:{kind}}}"
+    )
+}
+
 // Emit string values as escaped literals. Only schema field names become
 // Rust identifiers. Unknown keys fail the build instead of being dropped.
 fn field(key: &str, value: &Value) -> String {
@@ -34,47 +63,18 @@ fn field(key: &str, value: &Value) -> String {
             "cloth" => "Some(crate::chains::Kind::Cloth)".into(),
             other => panic!("unknown chain kind {other}"),
         },
-        "helpers" | "helper_format" => {
-            let pairs = value
-                .as_table()
-                .unwrap()
-                .iter()
-                .map(|(key, v)| format!("({key:?}.into(),{:?}.into())", v.as_str().unwrap()))
-                .collect::<Vec<_>>();
-            format!("std::collections::BTreeMap::from([{}])", pairs.join(","))
-        }
-        "chains" => {
-            let rules=value.as_table().unwrap().iter().map(|(key,value)|{
-                let rule=value.as_table().unwrap();
-                for field in rule.keys(){
-                    assert!(matches!(field.as_str(),"name"|"pattern"|"unsided"|"kind"),"unknown chain field {field}");
-                }
-                let name=rule["name"].as_str().unwrap();
-                let pattern=rule["pattern"].as_str().unwrap();
-                let unsided=rule.get("unsided").map_or("None".into(),|v|field("pattern",v));
-                let kind=rule.get("kind").map_or("None".into(),|v|field("kind",v));
-                format!("({key:?}.into(), super::ChainRule{{name:{name:?}.into(),pattern:{pattern:?}.into(),unsided:{unsided},kind:{kind}}})")
-            }).collect::<Vec<_>>();
-            format!("std::collections::BTreeMap::from([{}])", rules.join(","))
-        }
+        "helpers" | "helper_format" => map(value, |v| field("name", v)),
+        "chains" => map(value, chain_rule),
         "side" => format!("Some(Sides{{{}}})", fields(value.as_table().unwrap())),
         "format" => format!("Formats{{{}}}", fields(value.as_table().unwrap())),
-        "bones" => {
-            let rules = value
-                .as_table()
-                .unwrap()
-                .iter()
-                .map(|(key, value)| {
-                    let rule = value.as_table().unwrap();
-                    assert!(rule.contains_key("name"), "missing stem for {key}");
-                    format!(
-                        "({key:?}.into(),BoneRule{{{} ..BoneRule::new(String::new())}})",
-                        fields(rule)
-                    )
-                })
-                .collect::<Vec<_>>();
-            format!("std::collections::BTreeMap::from([{}])", rules.join(","))
-        }
+        "bones" => map(value, |v| {
+            let rule = v.as_table().unwrap();
+            assert!(rule.contains_key("name"), "missing bone stem");
+            format!(
+                "BoneRule{{{} ..BoneRule::new(String::new())}}",
+                fields(rule)
+            )
+        }),
         _ => panic!("unsupported field in bundled profile {key:?}"),
     }
 }
@@ -138,7 +138,9 @@ fn imports() -> String {
 fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     fs::write(out.join("imports.rs"), imports()).unwrap();
-    for name in ["default", "generic", "mixamo", "rigify", "mmd", "literal"] {
+    for name in [
+        "default", "generic", "mixamo", "rigify", "mmd", "literal", "studio",
+    ] {
         let path = format!("profiles/{name}.toml");
         let data = read(&path);
         assert!(

@@ -86,6 +86,7 @@ alias recognition. Use `profiles::literal()` on both for exact labels alone.
 | Function in `unison::naming::profiles` | Example | Scope |
 | --- | --- | --- |
 | [`unison()`](../profiles/default.toml) | `upper arm.L` | Canonical humanoid spellings |
+| [`studio()`](../profiles/studio.toml) | `BN_L_Lock_03_C12` | Example with helpers and joint-first chain numbering |
 | [`generic()`](../profiles/generic.toml) | `UpperArm.L` | ASCII case-insensitive, dot-separated sides |
 | [`mixamo()`](../profiles/mixamo.toml) | `mixamorig:LeftArm` | Explicit namespace, English side prefix |
 | [`rigify()`](../profiles/rigify.toml) | `DEF-upper_arm.L` | Selected deform bones, reserves `MCH-` and `ORG-` |
@@ -265,7 +266,11 @@ create new IK solvers. Explicit bindings are still available.
    Unknowns match only other identical unknowns by name. Duplicate targets
    preserve their indices. Hierarchy narrowing remains optional. Weighted
    intake can separately use positional evidence for eligible unresolved rows.
-4. Use `RenamePlan::from_named` for a cached analysis or `RenamePlan::build`
+4. For a single row, `profiles::studio().translate(&row)` preserves
+   local numbers and checks that strand kind and twist limb agree. A
+   conflicting hint gives `RenameIssue::Format(FormatError::Conflict)`.
+   Unsupported source forms give `RenameIssue::UnsupportedForm`.
+   Use `RenamePlan::from_named` for a cached analysis or `RenamePlan::build`
    for a one-off preview. `rows` retain originals, proposals and blocking
    issues. `order` lists safe changes with dependencies first. Cycles,
    duplicate proposals, occupied destinations and their dependents stay

@@ -1,4 +1,4 @@
-use super::{CompiledProfile, FormatError, NameResolution, NamedSkeleton};
+use super::{CompiledProfile, FormatError, NameResolution, NameReview, NameRow, NamedSkeleton};
 use crate::Skeleton;
 use std::collections::HashMap;
 
@@ -22,6 +22,8 @@ pub enum RenameIssue {
     Ambiguous,
     /// Source reserved by profile or host.
     Protected,
+    /// An incomplete or malformed form requires an author decision.
+    UnsupportedForm,
     /// Destination cannot safely express this identity.
     Format(FormatError),
     /// Another proposal has the same spelling.
@@ -50,6 +52,35 @@ pub struct RenamePlan {
     pub rows: Vec<RenameRow>,
     /// Indices of unblocked changes, ordered to vacate existing labels first.
     pub order: Vec<usize>,
+}
+
+impl CompiledProfile {
+    /// Translate one analyzed row, preserving local numbers and role hints.
+    /// Use [RenamePlan] to check collisions and dependencies across a rig.
+    pub fn translate(&self, row: &NameRow) -> Result<String, RenameIssue> {
+        let id = match &row.resolution {
+            NameResolution::Protected if row.review == Some(NameReview::UnsupportedForm) => {
+                return Err(RenameIssue::UnsupportedForm);
+            }
+            NameResolution::Protected => return Err(RenameIssue::Protected),
+            NameResolution::Ambiguous(_) => return Err(RenameIssue::Ambiguous),
+            NameResolution::Unknown => return Err(RenameIssue::Unknown),
+            NameResolution::Unnamed => return Err(RenameIssue::Unnamed),
+            NameResolution::Recognized(id) => id,
+        };
+        if let Some(hints) = self.hints.get(&id.role)
+            && (hints.chain != row.chain
+                || hints.twist.as_ref() != row.limb.as_ref().map(|b| &b.role))
+        {
+            return Err(RenameIssue::Format(FormatError::Conflict));
+        }
+        if let Some(address) = row.address() {
+            self.format_local(&address)
+        } else {
+            self.format(id)
+        }
+        .map_err(RenameIssue::Format)
+    }
 }
 
 impl RenamePlan {
@@ -88,18 +119,7 @@ impl RenamePlan {
             let result = if protected[i] {
                 Err(RenameIssue::Protected)
             } else {
-                match &name.resolution {
-                    NameResolution::Protected => Err(RenameIssue::Protected),
-                    NameResolution::Ambiguous(_) => Err(RenameIssue::Ambiguous),
-                    NameResolution::Unknown => Err(RenameIssue::Unknown),
-                    NameResolution::Unnamed => Err(RenameIssue::Unnamed),
-                    NameResolution::Recognized(id) => if let Some(address) = name.address() {
-                        target.format_local(&address)
-                    } else {
-                        target.format(id)
-                    }
-                    .map_err(RenameIssue::Format),
-                }
+                target.translate(name)
             };
             let (proposed, issue) = match result {
                 Ok(s) => (Some(s), None),

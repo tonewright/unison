@@ -359,7 +359,15 @@ fn overlapping_numbered_and_literal_patterns_keep_both_meanings() {
 #[test]
 fn every_builtin_preferred_output_has_a_unique_inverse() {
     use profiles::*;
-    for p in [mixamo(), rigify(), mmd(), generic(), unison(), legacy()] {
+    for p in [
+        mixamo(),
+        rigify(),
+        mmd(),
+        generic(),
+        unison(),
+        legacy(),
+        studio(),
+    ] {
         for (key, rule) in &p.definition().bones {
             let role = rule.role.as_deref().unwrap_or(key);
             for &side in if rule.sided {
@@ -400,6 +408,7 @@ fn embedded_profiles_match_their_editable_toml() {
     use profiles::*;
     for (profile, text) in [
         (unison(), DEFAULT_TOML),
+        (studio(), include_str!("../profiles/studio.toml")),
         (generic(), include_str!("../profiles/generic.toml")),
         (mixamo(), include_str!("../profiles/mixamo.toml")),
         (rigify(), include_str!("../profiles/rigify.toml")),
