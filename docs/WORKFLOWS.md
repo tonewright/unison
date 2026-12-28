@@ -11,11 +11,14 @@
 3. Call `correspond(&source, &[], Twists::Defer)`. Each row records a match
    with a reason, an ambiguity, an unresolved gap or an exclusion.
    Several rows may select one target. Candidate indices refer to the target.
-   An unresolved ancestor refers to a matched **source** row. An ambiguous
-   or excluded row blocks this lookup.
+   For an unresolved joint, `ancestor` identifies the nearest matched
+   **source** ancestor, if any. An ambiguous or excluded row stops the search.
 4. Collect `Choice::Pair { source, target }` and `Choice::Exclude(source)`
    and pass the choices on the next call. Invalid indices, repeated choices
    for one source and invalid twist radii fail the call.
+
+For rigs with different conventions, [analyze each rig with its own profile](NAMING.md#choose-a-convention-for-each-rig).
+Reuse the resulting indices until a rig or its naming rules change.
 
 Literal names take priority over aliases for ordinary joints. The
 [matching rules](compatibility.md#direct-matcher-limits) cover labels such as

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="360" viewBox="0 0 960 360" role="img" aria-labelledby="title description">
+  <title id="title">Matching duplicate joint names with hierarchy</title>
+  <desc id="description">The two forearms match by name. Only hand 1 descends from the matched forearm. Both digits descend from that hand, leaving a tie between 2 and 3.</desc>
+  <style>
+    text { font: 20px Consolas, monospace; fill: #f5f6fa }
+    .label { font: bold 16px Arial, sans-serif; letter-spacing: 2px; fill: #c1c9d6 }
+    .reason { font: 18px Arial, sans-serif; text-anchor: middle; fill: #8de1ca }
+    .tie { fill: #f4c888 }
+    .other { fill: #adb6c6 }
+    .bone { fill: #242a35; stroke: #596477; stroke-width: 1.5 }
+    .parent { fill: none; stroke: #919db1; stroke-width: 2 }
+    .match { fill: none; stroke: #8de1ca; stroke-width: 2.5 }
+    .candidate { fill: none; stroke: #f4c888; stroke-width: 2.5; stroke-dasharray: 7 5 }
+  </style>
+  <rect width="960" height="360" rx="14" fill="#161920"/>
+  <text class="label" x="36" y="38">SOURCE</text>
+  <text class="label" x="547" y="38">TARGET</text>
+
+  <!-- Solid grey lines connect parents and children within each rig. -->
+  <path class="parent" d="M121 81V233 M633 81V157 M719 157H740V309H719 M740 233H719 M844 81V157"/>
+  <g class="bone">
+    <rect x="34" y="58" width="174" height="46" rx="7"/>
+    <rect x="34" y="134" width="174" height="46" rx="7"/>
+    <rect x="34" y="210" width="174" height="46" rx="7"/>
+    <rect x="545" y="58" width="174" height="46" rx="7"/>
+    <rect x="545" y="134" width="174" height="46" rx="7"/>
+    <rect x="545" y="210" width="174" height="46" rx="7"/>
+    <rect x="545" y="286" width="174" height="46" rx="7"/>
+    <rect x="763" y="58" width="163" height="46" rx="7"/>
+    <rect x="763" y="134" width="163" height="46" rx="7"/>
+  </g>
+  <text x="50" y="88">0  forearm.L</text>
+  <text x="50" y="164">1  hand.L</text>
+  <text x="50" y="240">2  digit</text>
+  <text x="561" y="88">0  forearm.L</text>
+  <text x="561" y="164">1  hand.L</text>
+  <text x="561" y="240">2  digit</text>
+  <text x="561" y="316">3  digit</text>
+  <text class="other" x="779" y="88">4  other</text>
+  <text class="other" x="779" y="164">5  hand.L</text>
+
+  <path class="match" d="M222 81H529 M520 74L529 81L520 88 M222 157H529 M520 150L529 157L520 164"/>
+  <text class="reason" x="375" y="69">Exact name</text>
+  <text class="reason" x="375" y="145">Matched parent</text>
+  <path class="candidate" d="M222 233H529 M459 233V299Q459 309 469 309H529"/>
+  <path fill="none" stroke="#f4c888" stroke-width="2.5" d="M520 226L529 233L520 240 M520 302L529 309L520 316"/>
+  <text class="reason tie" x="375" y="221">Two candidates</text>
+</svg>

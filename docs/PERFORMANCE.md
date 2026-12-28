@@ -2,7 +2,8 @@
 
 Run `python scripts/verify.py --bench` after `cargo fetch --locked` to
 check the library and run all five synthetic benchmarks. To repeat one,
-use `cargo bench --locked --offline --bench animation` with its target name.
+replace `animation` in `cargo bench --locked --offline --bench animation`
+with the target name from the table.
 
 | Target | Workload | What to compare |
 | --- | --- | --- |
@@ -12,7 +13,17 @@ use `cargo bench --locked --offline --bench animation` with its target name.
 | [pose](../benches/pose.rs) | Evaluate a plan with limb corrections | [Setup and warm frames](pose.md#cost) |
 | [animation](../benches/animation.rs) | Run long clips with and without contacts | [Median and tail latency](pose.md#animation-benchmark) |
 
-The preview benchmark also measures [profile](NAMING.md) analysis and
+## Cached matching
+
+The [README timings](../README.md#performance) use the numbered-alias
+fixture at [9017fef](https://github.com/tonewright/unison/commit/9017fef210900c6143c4c5ffd6da25bfd8c75da5).
+The library and benchmark sources match v0.2.0. Each result is the median
+of six runs on one logical processor of a Core i9-13900KF, with Rust
+1.95.0 for `x86_64-pc-windows-msvc`. Each run reports the median of
+seven batches. Run `cargo bench --locked --offline --bench preview`
+to measure the same workloads locally.
+
+The preview benchmark measures [profile](NAMING.md) analysis and
 cached correspondence on 256, 512 and 4,096 numbered aliases. Setup includes
 cloning the source. The repeated preview reuses both analyzed rigs and
 the matcher. Each numbered alias must match its original target index
@@ -30,6 +41,8 @@ The benchmark checks the expected match indices and requires every row
 to have a safe rename before timing repeated previews. Rename time includes
 formatting, inverse checks, collision detection and ordering. The cached
 preview skips three quarters of the rows by design. Compare like workloads.
+
+## Compare changes
 
 Record the commit, compiler, target, CPU and workload. Alternate baseline
 and candidate runs on the same machine. Compare output correctness before
