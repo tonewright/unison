@@ -15,7 +15,7 @@ toml = ["dep:serde", "dep:toml"]
 [dependencies]
 serde = { version = "1", features = ["derive"], optional = true }
 toml = { version = "1", default-features = false, features = ["std", "parse", "serde"], optional = true }
-contour-math = { git = "https://github.com/tonewright/contour", rev = "bd59b3a6f84f0dcda20d31dd82c4e67c1fcaf96c" }
+contour-math = { git = "https://github.com/tonewright/contour", rev = "e27d284bd463e72eddfbbd90c644628645e6f1f4" }
 
 # Compile shipped profile data without linking a TOML parser by default.
 [build-dependencies]
