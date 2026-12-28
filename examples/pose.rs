@@ -37,7 +37,8 @@ fn frame(s: &Skeleton, i: usize) -> Affine {
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let source = arm(0.30)?;
-    let target = arm(0.35)?;
+    let target_link_m = 0.35;
+    let target = arm(target_link_m)?;
     let roles = [Role::Body(0); 3];
     let evidence = roles.map(|role| Evidence {
         role,
@@ -66,12 +67,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Absolute animated joint frames, in the same model coordinates as rest.
     let bend = to_matrix(around([0., 0., 1.], std::f64::consts::FRAC_PI_2));
-    let goal: Vec3 = [0.35, 0.35, 0.];
+    let goal: Vec3 = [target_link_m, target_link_m, 0.];
     let animated = [
         frame(&target, 0),
         Affine {
             m: bend,
-            t: [0.35, 0., 0.],
+            t: [target_link_m, 0., 0.],
         },
         Affine { m: bend, t: goal },
     ];
@@ -91,6 +92,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let wrist = posed[2]
         .then_after(&aligned.transforms[2])
         .then_after(&frame(&source, 2));
+    // This reachable right angle should leave only floating-point error in metres.
     assert!(norm(sub(wrist.t, goal)) < 1e-10);
     assert_eq!(work.reaches(), [ReachStatus::Reached]);
     println!("Wrist in metres  {:?}", wrist.t);

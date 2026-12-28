@@ -61,7 +61,8 @@ fn main() {
         let src = fork(n, 1, false);
         let source = analyze(&src);
         for tied in [false, true] {
-            let dst = fork(n, n / 4, tied);
+            let tips = n / 4;
+            let dst = fork(n, tips, tied);
             let target = analyze(&dst);
             let run = || source.suggest(black_box(&target), Mode::Declared).unwrap();
             let warmup = run();
@@ -71,15 +72,16 @@ fn main() {
             assert_eq!(joints.len(), n + 1);
             let tip = &joints[n].target;
             if tied {
-                assert!(matches!(tip,Err(Review::Tie(Comparison::Path,ids)) if ids.len()==n/4));
+                assert!(matches!(tip,Err(Review::Tie(Comparison::Path,ids)) if ids.len() == tips));
             } else {
                 assert_eq!(*tip, Ok(n + 1));
             }
-            let reps = 131072 / n as u32;
+            // Hold the number of trunk joints per batch constant.
+            let reps = 131_072 / n as u32;
             let elapsed = median(reps, || {
                 black_box(run());
             });
-            println!("trunk {n}, tips {}, tied {tied}, median {elapsed:?}", n / 4);
+            println!("trunk {n}, tips {tips}, tied {tied}, median {elapsed:?}");
         }
     }
 }

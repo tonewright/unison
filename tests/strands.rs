@@ -2,11 +2,9 @@
 use Role::*;
 use unison::{Bone, Rest, Skeleton, chains::*};
 
-const LIMITS: Limits = Limits {
-    min_mass: 1e-9,
-    fork_mass: 1e-6,
-    max_shared: 0.5,
-};
+mod support;
+use support::LIMITS;
+
 const INTAKE: Mode = Mode::Intake { min_drop: 0.5 };
 type Row = (Option<usize>, Role, [f64; 3], f64, f64);
 const BASE: Row = (None, Body(1), [0., 0., 1.], 10., 0.);

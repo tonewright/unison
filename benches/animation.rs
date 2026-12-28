@@ -10,7 +10,7 @@ use unison::{
     pose::{Affine, Binding, ContactPlan, Plan, Workspace},
 };
 
-const FRAMES: usize = 3600;
+const FRAMES: usize = 60 * 60;
 const TIPS: [usize; 4] = [3, 6, 9, 12];
 
 fn joint(parent: Option<usize>, head: [f64; 3]) -> Bone {
@@ -21,7 +21,7 @@ fn joint(parent: Option<usize>, head: [f64; 3]) -> Bone {
     }
 }
 
-fn rig(n: usize) -> Skeleton {
+fn rig(n: usize) -> (Skeleton, usize) {
     let mut bones = vec![joint(None, [0.; 3])];
     for side in [-1., 1.] {
         for height in [-1., 1.] {
@@ -32,18 +32,14 @@ fn rig(n: usize) -> Skeleton {
         }
     }
     // Many short branches below the body instead of a single deep path.
-    for i in bones.len()..n {
-        let parent = if i % 8 == 0 { i % 13 } else { i - 1 };
-        bones.push(joint(
-            Some(parent),
-            [
-                (i % 19) as f64 / 19.,
-                (i % 31) as f64 / 31.,
-                (i % 47) as f64 / 47.,
-            ],
-        ));
+    let body_len = bones.len();
+    for i in body_len..n {
+        let parent = if i % 8 == 0 { i % body_len } else { i - 1 };
+        // Coprime periods scatter the heads without repeating a short pattern.
+        let head = [19, 31, 47].map(|period| (i % period) as f64 / period as f64);
+        bones.push(joint(Some(parent), head));
     }
-    Skeleton::new(bones).unwrap()
+    (Skeleton::new(bones).unwrap(), body_len)
 }
 
 fn report(n: usize, label: &str, times: &mut [Duration]) {
@@ -59,10 +55,10 @@ fn report(n: usize, label: &str, times: &mut [Duration]) {
 }
 
 fn run(n: usize) {
-    let s = rig(n);
+    let (s, body_len) = rig(n);
     let links: Vec<_> = (0..n)
         .map(|i| {
-            if i > 12 && i % 4 == 0 {
+            if i >= body_len && i % 4 == 0 {
                 Binding::Ride
             } else {
                 Binding::Match(i)
@@ -71,6 +67,7 @@ fn run(n: usize) {
         .collect();
     let build = || Plan::new(&s, &s, &links, &[]).unwrap();
     let fk = build();
+    // Allow up to 20 updates to reach every tip within one micrometre.
     let coupled = ContactPlan::new(build(), 0, &TIPS, 1e-6, 20).unwrap();
     let mut motion = vec![None; n];
     let mut work = Workspace::default();
@@ -80,6 +77,7 @@ fn run(n: usize) {
     let mut address = None;
     let mut steps = 0;
     for frame in 0..=FRAMES {
+        // Offset the phase per joint and move the goals at a different rate.
         let u = frame as f64 * 0.037;
         for (i, m) in motion.iter_mut().enumerate() {
             let angle = 0.15 * (u + i as f64 * 0.12).sin();

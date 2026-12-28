@@ -66,8 +66,9 @@ fn unnamed_paths_stop_at_forks_and_names_without_reordering_rows() {
 
 #[test]
 fn deep_reversed_chain_is_iterative() {
-    let mut rows: Vec<_> = (1..50_000).map(child).collect();
+    const DEPTH: usize = 50_000;
+    let mut rows: Vec<_> = (1..DEPTH).map(child).collect();
     rows.push(Bone::default());
     let rig = Skeleton::new(rows).unwrap();
-    assert_eq!(rig.unnamed_chains()[0].len(), 50_000);
+    assert_eq!(rig.unnamed_chains()[0].len(), DEPTH);
 }

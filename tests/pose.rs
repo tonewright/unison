@@ -3,6 +3,13 @@ use Binding::*;
 use contour_math::{IDENTITY3, Vec3, around, mat_vec, norm, sub, to_matrix};
 use std::f64::consts::FRAC_PI_2;
 use unison::{Bone, Rest, Skeleton, pose::*};
+
+// Long enough to expose recursive traversal on the test thread's stack.
+const DEEP_CHAIN: usize = 30_000;
+// Rigid rotations should preserve unit links to well within a nanometre,
+// even when an iterative contact solve leaves a larger endpoint error.
+const UNIT_LINK_TOLERANCE_M: f64 = 1e-10;
+
 const X: Vec3 = [1., 0., 0.];
 const Y: Vec3 = [0., 1., 0.];
 const Z: Vec3 = [0., 0., 1.];
@@ -212,13 +219,14 @@ fn malformed_inputs_are_errors() {
 
 #[test]
 fn long_helper_chain_uses_no_recursion() {
-    let s = line(30000);
-    let mut bindings = vec![Ride; 30000];
+    let s = line(DEEP_CHAIN);
+    let last = DEEP_CHAIN - 1;
+    let mut bindings = vec![Ride; DEEP_CHAIN];
     bindings[0] = Match(0);
-    bindings[29999] = Match(1);
+    bindings[last] = Match(1);
     let p = Plan::new(&s, &line(2), &bindings, &[]).unwrap();
     let out = p.pose(&[shifted(Y), ID]).unwrap();
-    near(out[29999].apply(O), Y);
+    near(out[last].apply(O), Y);
 }
 
 fn named(names: &[&str], points: &[Vec3]) -> Skeleton {
@@ -297,13 +305,14 @@ fn bilateral_pair_aligns_root_midpoint_with_reordered_children() {
 
 #[test]
 fn rest_fit_follows_deep_unmatched_links_and_rejects_bad_evidence() {
-    let a = line(30000);
+    let a = line(DEEP_CHAIN);
+    let last = DEEP_CHAIN - 1;
     let b = rig(&[(None, O), (Some(0), Y)]);
-    let mut links = vec![Ride; 30000];
+    let mut links = vec![Ride; DEEP_CHAIN];
     links[0] = Match(0);
-    links[29999] = Match(1);
+    links[last] = Match(1);
     let fit = align(&a, &b, &links, Fit::Preserve).unwrap();
-    near(head(&fit.rig, 29999), [0., 29999., 0.]);
+    near(head(&fit.rig, last), [0., last as f64, 0.]);
     let missing = Skeleton::new(vec![Bone::named("missing")]).unwrap();
     assert!(matches!(
         align(&line(1), &missing, &[Match(0)], Fit::Target),
@@ -553,8 +562,8 @@ fn three_dimensional_reach_preserves_tip_orientation_and_both_lengths() {
         let elbow = out[1].apply(X);
         near(out[2].apply([2., 0., 0.]), goal);
         near(mat_vec(&out[2].m, Y), turn.apply(Y));
-        assert!((norm(elbow) - 1.).abs() < 1e-10);
-        assert!((norm(sub(goal, elbow)) - 1.).abs() < 1e-10);
+        assert!((norm(elbow) - 1.).abs() < UNIT_LINK_TOLERANCE_M);
+        assert!((norm(sub(goal, elbow)) - 1.).abs() < UNIT_LINK_TOLERANCE_M);
         assert_eq!(work.reaches(), [ReachStatus::Reached]);
     }
 }
@@ -609,6 +618,7 @@ fn modest_opposite_axis_roundoff_is_not_animation_scale() {
                 scales.rotate_left(axis);
                 turn.then_after(&Affine::posed([1., 0., 0., 0.], O, scales))
             };
+            // Straddle the 1e-5 normalized column tolerance on every axis.
             let out = p.pose(&[Some(noisy(9e-6))]).unwrap();
             for v in [X, Y, Z] {
                 near(out[0].apply(v), turn.apply(v.map(|x| x * size)));
@@ -833,8 +843,9 @@ fn fork_plan(s: &Skeleton) -> Plan {
 #[test]
 fn coupled_contacts_preserve_both_points_lengths_and_tip_orientation() {
     let s = fork();
-    let plan = ContactPlan::new(fork_plan(&s), 0, &[2, 4], 1e-8, 32).unwrap();
-    let reversed = ContactPlan::new(fork_plan(&s), 0, &[4, 2], 1e-8, 32).unwrap();
+    let make = |ends: &[usize]| ContactPlan::new(fork_plan(&s), 0, ends, 1e-8, 32).unwrap();
+    let plan = make(&[2, 4]);
+    let reversed = make(&[4, 2]);
     let mut work = Workspace::default();
     let mut now = [ID; 6];
     now[2] = Some(rotate(X, 0.42));
@@ -859,7 +870,7 @@ fn coupled_contacts_preserve_both_points_lengths_and_tip_orientation() {
         near(at(0), O);
         near(at(1), at(3));
         for (i, j) in [(0, 1), (1, 2), (3, 4)] {
-            assert!((norm(sub(at(i), at(j))) - 1.).abs() < 1e-10);
+            assert!((norm(sub(at(i), at(j))) - 1.).abs() < UNIT_LINK_TOLERANCE_M);
         }
         assert_eq!(out[5], out[2]);
         near(mat_vec(&out[2].m, Y), mat_vec(&now[2].unwrap().m, Y));
@@ -875,7 +886,8 @@ fn coupled_contacts_preserve_both_points_lengths_and_tip_orientation() {
 #[test]
 fn coupled_solver_reports_residuals_and_clears_disabled_contacts() {
     let s = fork();
-    let make = |ends: &[usize]| ContactPlan::new(fork_plan(&s), 0, ends, 1e-6, 16);
+    const MAX_ITERATIONS: usize = 16;
+    let make = |ends: &[usize]| ContactPlan::new(fork_plan(&s), 0, ends, 1e-6, MAX_ITERATIONS);
     for ends in [&[0][..], &[2, 2], &[5], &[9], &[]] {
         assert!(make(ends).is_err());
     }
@@ -889,7 +901,7 @@ fn coupled_solver_reports_residuals_and_clears_disabled_contacts() {
             .iter()
             .all(|r| !r.unwrap().reached && r.unwrap().error >= 8.)
     );
-    assert!(w.contact_iterations() <= 16);
+    assert!(w.contact_iterations() <= MAX_ITERATIONS);
     let mut partial = now;
     partial[3] = None;
     assert_eq!(
@@ -939,8 +951,9 @@ fn coupled_sparse_pass_keeps_scale_helpers_and_unrelated_branches_fresh() {
         Match(4),
         Match(5),
     ];
-    let plan =
-        ContactPlan::new(Plan::new(&s, &s, &links, &[]).unwrap(), 3, &[0], 1e-8, 20).unwrap();
+    const TOLERANCE_M: f64 = 1e-8;
+    let fk = Plan::new(&s, &s, &links, &[]).unwrap();
+    let plan = ContactPlan::new(fk, 3, &[0], TOLERANCE_M, 20).unwrap();
     let mut work = Workspace::default();
     for size in [2., 0.7, 1., 1.4] {
         let mut now = [ID; 6];
@@ -951,7 +964,7 @@ fn coupled_sparse_pass_keeps_scale_helpers_and_unrelated_branches_fresh() {
         assert_eq!(out[1], now[1].unwrap());
         near(out[3].apply(X), [size, 0., 0.]);
         near(out[2].apply([1.5, 0., 0.]), out[3].apply([1.5, 0., 0.]));
-        assert!(norm(sub(out[0].apply([2., 1., 0.]), goal)) <= 1e-8);
+        assert!(norm(sub(out[0].apply([2., 1., 0.]), goal)) <= TOLERANCE_M);
         assert!(work.contacts()[0].unwrap().reached);
     }
 }

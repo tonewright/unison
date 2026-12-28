@@ -3,7 +3,7 @@
 import bpy
 import numpy as np
 
-from fixture import BEND, RING_SIZE, SEGMENTS, vertices
+from fixture import BEND, FRAMES, KEY_STEP, RING_SIZE, SEGMENTS, vertices
 
 
 def positions(mesh):
@@ -48,7 +48,8 @@ class Segments:
 
     def deltas(self, bone, t):
         joints = [bone.bbone_segment_matrix(i, rest=False) for i in range(SEGMENTS + 1)]
-        if t == 9:
+        # At the first key after rest, the central joint must bend by over 1 cm.
+        if t == FRAMES[0] + KEY_STEP:
             middle = joints[SEGMENTS // 2].translation
             assert np.hypot(middle.x, middle.z) > 0.01
         return [self.rest @ joint @ bind for joint, bind in zip(joints, self.bind, strict=True)]
@@ -96,6 +97,7 @@ class Skin:
         real = np.array([m.to_quaternion() for m in matrices])
         dual = dual_part(real, deltas[:, :3, 3])
         scales = np.linalg.norm(deltas[:, :3, :3], axis=1)
+        # Allow single-precision noise when comparing the extracted scales.
         assert np.ptp(scales) < 1e-6
 
         # A quaternion and its negative encode the same turn. Align the

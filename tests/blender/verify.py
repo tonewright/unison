@@ -7,9 +7,17 @@ import bpy
 
 from fixture import (
     BEND, ELBOW_PEAK, FRAMES, HOLDOUT, ORIGINAL, SCALE_MODES, SHORT_LOWER, SHORT_UPPER, TIMES, WHOLE,
-    evaluate, reach_margin,
+    CYCLE_FRAMES, KEY_STEP, TURN_START, evaluate, reach_margin,
 )
 from skinning import Segments, Skin
+
+
+HALF_CYCLE = CYCLE_FRAMES // 2
+MID_BEND = FRAMES[0] + HALF_CYCLE
+# Allow float roundoff in freshly solved transforms and whole-frame playback.
+DIRECT_TOLERANCE = 2e-5
+# Interpolated world-space points may deviate by up to half a millimetre.
+SUBFRAME_LIMIT_M = 0.0005
 
 
 class Errors:
@@ -72,10 +80,10 @@ def check_controls(t, target, graph):
             assert (reach_margin(target.pose.bones, side) < 0) == active
             if active:
                 check_rotation(target, pb)
-    if t == 1 or t == 25:
+    if t in (FRAMES[0], MID_BEND):
         hand = target.pose.bones["hand.L"]
         distance = (hand.head - hand.bone.head_local).length
-        assert distance < 1e-5 if t == 1 else distance > 0.2
+        assert distance < 1e-5 if t == FRAMES[0] else distance > 0.2
 
 
 def check_solution(errors, rig, row, target, turns):
@@ -118,6 +126,7 @@ def check_playback(errors, rig, row, previous, graph, bound, segments):
     """Compare Blender playback to Rust in armature space and after world placement."""
     world = rig.matrix_world
     x, y, _ = world.to_3x3().col
+    # Require visible shear in the world axes, well above float noise.
     assert abs(x.normalized().dot(y.normalized())) > 0.02
     assert (world.determinant() < 0) == (rig.name == "Reach")
     for pb in rig.pose.bones:
@@ -155,7 +164,8 @@ def check_curves(rig, extra=0):
     animation = rig.animation_data
     strip = animation.action.layers[0].strips[0]
     curves = strip.channelbag(animation.action_slot).fcurves
-    assert len(curves) == 10 * len(rig.pose.bones) + extra
+    channels = 3 + 4 + 3  # Location, quaternion and scale.
+    assert len(curves) == channels * len(rig.pose.bones) + extra
     times = {key.co.x for curve in curves for key in curve.keyframe_points}
     assert HOLDOUT.isdisjoint(times)
     assert any(not t.is_integer() for t in times)
@@ -174,7 +184,6 @@ def check_fork(graph, solved, playback, row, contacts):
         expected = row[pb.name] @ pb.bone.matrix_local
         solved.compare("shared stem solution", expected, pb.matrix, pb.name)
         playback.compare("shared stem action", copy.matrix, expected, pb.name)
-
 
     bridge = bpy.data.objects["Bridge"].evaluated_get(graph)
     solved.sample = playback.sample = (solved.sample[0], "Bridge")
@@ -212,9 +221,9 @@ def verify(predictions, follow, bridge):
         check_controls(t, target, graph)
         segments = bend.deltas(target.pose.bones[BEND], t)
         turns = {pb.name: (pb.matrix @ pb.bone.matrix_local.inverted()).to_3x3() for pb in target.pose.bones}
-        if t in (73, FRAMES[-1] - 24):
+        if t in (TURN_START + HALF_CYCLE, FRAMES[-1] - HALF_CYCLE):
             assert turns["hips"][0][0] < -0.99
-        if t == 65:
+        if t == TURN_START + 2 * KEY_STEP:
             assert turns["hips"].col[0].length > 1.05
             check_inheritance(graph, turns["hips"].col[0].length)
         playback = held if t in HOLDOUT else refined
@@ -227,7 +236,7 @@ def verify(predictions, follow, bridge):
             solved.sample = playback.sample = (t, name)
             if t == FRAMES[-1]:
                 carriers[name] = rig.matrix_world.copy()
-            elif t == 25:
+            elif t == MID_BEND:
                 start = carriers[name]
                 assert (rig.matrix_world.translation - start.translation).length > 0.05
                 assert (rig.matrix_world.col[0] - start.col[0]).length > 0.03
@@ -248,25 +257,30 @@ def report(bound, total, solved, baked, refined, held):
     for name, skin in bound.items():
         for n, peak in skin.peaks.items():
             print(f"{name}: {n} influences, peak linear/volume separation {peak * 1000:.3f} mm")
+            # Every mixed influence count must separate the two modes by over 1 mm.
             assert peak > 0.001, (name, n)
+    # Independent counts catch missing bones even if both stages omit them.
+    receiver_bones, shared_bones, bridge_bones = 19, 5, 7
     solved.report("solved")
     assert solved.count["coupled contact m"] == total * 2
-    assert solved.count["shared stem solution"] == total * 5
-    assert solved.count["IK versus direct"] == total * 19
+    assert solved.count["shared stem solution"] == total * shared_bones
+    assert solved.count["IK versus direct"] == total * receiver_bones
     assert solved.count["half twist"] == total * 4
     assert solved.count["strand bend"] == total * 3
-    assert all(err <= 2e-5 for err, _, _ in solved.worst.values()), solved.worst
+    assert all(err <= DIRECT_TOLERANCE for err, _, _ in solved.worst.values()), solved.worst
+    # Held-out midpoints interpolate between bake samples. Allow twice the
+    # per-entry matrix error there while retaining the same position bound.
     for stats, label, count, position_limit, matrix_limit in (
-        (baked, "whole frames", len(FRAMES), 2e-5, 2e-5),
-        (refined, "bake subframes", total - len(FRAMES) - len(HOLDOUT), 0.0005, 0.001),
-        (held, "held out", len(HOLDOUT), 0.0005, 0.002),
+        (baked, "whole frames", len(FRAMES), DIRECT_TOLERANCE, DIRECT_TOLERANCE),
+        (refined, "bake subframes", total - len(FRAMES) - len(HOLDOUT), SUBFRAME_LIMIT_M, 0.001),
+        (held, "held out", len(HOLDOUT), SUBFRAME_LIMIT_M, 0.002),
     ):
         stats.report(label)
-        assert stats.count["coupled action"] == count * 7
+        assert stats.count["coupled action"] == count * bridge_bones
         assert stats.count["coupled contact m"] == count * 2
         assert stats.worst["coupled action"][0] <= matrix_limit
-        assert stats.count["shared stem action"] == count * 5
-        assert stats.count["baked matrix"] == count * len(bound) * 19
+        assert stats.count["shared stem action"] == count * shared_bones
+        assert stats.count["baked matrix"] == count * len(bound) * receiver_bones
         vertices = sum(len(s.bind) for s in bound.values())
         assert stats.count["linear skin m"] == stats.count["volume skin m"] == count * vertices
         assert stats.worst["baked matrix"][0] <= matrix_limit

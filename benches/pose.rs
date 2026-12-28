@@ -48,18 +48,22 @@ fn reaches() {
         }
     }
     let s = Skeleton::new(bones).unwrap();
-    let bindings: Vec<_> = (0..128).map(Binding::Match).collect();
+    let joints = s.bones().len();
+    let total = limbs.len();
+    let bindings: Vec<_> = (0..joints).map(Binding::Match).collect();
     let plan = Plan::new(&s, &s, &bindings, &limbs).unwrap();
     let mut work = Workspace::default();
-    let mut now = vec![Some(Affine::IDENTITY); 128];
-    for changed in [0, 1, 4] {
+    let mut now = vec![Some(Affine::IDENTITY); joints];
+    for changed in [0, 1, total] {
         for limb in &limbs[..changed] {
             now[limb.end].as_mut().unwrap().t = [-1., 1., 0.];
         }
         let frame = median(1000, || {
             black_box(plan.pose_into(black_box(&now), &mut work).unwrap());
         });
-        println!("128 joints, {changed}/4 reaches need correction    warm frame {frame:?}");
+        println!(
+            "{joints} joints, {changed}/{total} reaches need correction    warm frame {frame:?}"
+        );
     }
 }
 
