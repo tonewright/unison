@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Updated `contour-math` to Contour v0.2.0. Applications that share
+  `unison::pose::Affine` with Contour must [update their Git pins together](docs/DEPENDENCIES.md#choose-the-matching-pin).
+
 ## [0.2.0](https://github.com/tonewright/unison/tree/v0.2.0) · 2026-12-27
 
 Rust 1.95 and the Contour math v0.1.0 pin are unchanged. Existing callers

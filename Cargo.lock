@@ -4,8 +4,8 @@ version = 4
 
 [[package]]
 name = "contour-math"
-version = "0.1.0"
-source = "git+https://github.com/tonewright/contour?rev=bd59b3a6f84f0dcda20d31dd82c4e67c1fcaf96c#bd59b3a6f84f0dcda20d31dd82c4e67c1fcaf96c"
+version = "0.2.0"
+source = "git+https://github.com/tonewright/contour?rev=e27d284bd463e72eddfbbd90c644628645e6f1f4#e27d284bd463e72eddfbbd90c644628645e6f1f4"
 
 [[package]]
 name = "equivalent"
