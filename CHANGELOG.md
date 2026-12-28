@@ -1,9 +1,14 @@
 # Changelog
 
-## Unreleased
+## [0.2.1](https://github.com/tonewright/unison/tree/v0.2.1) · 2026-12-28
 
-- Updated `contour-math` to Contour v0.2.0. Applications that share
-  `unison::pose::Affine` with Contour must [update their Git pins together](docs/DEPENDENCIES.md#choose-the-matching-pin).
+Unison now uses [Contour v0.2.0](https://github.com/tonewright/contour/releases/tag/v0.2.0).
+Applications that use Contour directly should [update all Contour pins together](docs/DEPENDENCIES.md#choose-the-matching-pin)
+so `unison::pose::Affine` and `contour_math::Affine` remain the same Rust type.
+
+- Kept the Rust 1.95 requirement, matching rules and pose tolerances unchanged.
+- Added a hierarchy matching example and clarified profile loading and solver limits.
+- Strengthened the synthetic Blender checks for incomplete pose output.
 
 ## [0.2.0](https://github.com/tonewright/unison/tree/v0.2.0) · 2026-12-27
 

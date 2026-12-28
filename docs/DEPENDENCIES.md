@@ -7,7 +7,7 @@ produces a distinct Rust type even if Cargo reports the same package version.
 
 ## Choose the matching pin
 
-For this checkout, use Contour v0.2.0. If your application uses math
+For Unison v0.2.1, use Contour v0.2.0. If your application uses math
 directly, add the same Git source as Unison.
 
 ```toml
@@ -15,7 +15,7 @@ directly, add the same Git source as Unison.
 contour-math = { git = "https://github.com/tonewright/contour", rev = "e27d284bd463e72eddfbbd90c644628645e6f1f4" }
 ```
 
-The [Unison v0.2.0 release](../README.md#install) still uses Contour
+The [Unison v0.2.0 release](https://github.com/tonewright/unison/releases/tag/v0.2.0) still uses Contour
 v0.1.0. Keep this earlier pin when building against that tag.
 
 ```toml

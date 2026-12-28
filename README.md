@@ -35,12 +35,12 @@ can share one target. Review ties and gaps, then pass `Choice::Pair` or
 
 ## Install
 
-Use Rust 1.95 or later. Add the commit behind [v0.2.0](https://github.com/tonewright/unison/tree/v0.2.0)
+Use Rust 1.95 or later. Add [v0.2.1](https://github.com/tonewright/unison/tree/v0.2.1)
 to `Cargo.toml`. If you also use Contour, [pin its crates together](docs/DEPENDENCIES.md).
 
 ```toml
 [dependencies]
-unison = { git = "https://github.com/tonewright/unison", rev = "67c8961bb75da5ebd9e65475cace7fc6ba1afa9e" }
+unison = { git = "https://github.com/tonewright/unison", tag = "v0.2.1" }
 ```
 
 <details>
