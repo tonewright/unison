@@ -4,6 +4,11 @@ use contour_math::around;
 
 const ZERO: Vec3 = [0.; 3];
 
+// Bound each pivot's turn before trying successively smaller steps.
+const MIN_STEP_RAD: f64 = 1e-12;
+const MAX_STEP_RAD: f64 = 0.5;
+const MAX_LINE_SEARCH_TRIALS: usize = 10;
+
 /// Actual distance to one active contact after replay, in metres.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ContactReport {
@@ -255,6 +260,8 @@ impl ContactPlan {
                 product: ZERO,
             });
         }
+        // Use 0.1% of the longest active path, floored at 1e-12 m so
+        // even collapsed paths give the system a positive diagonal.
         let damping = (span * 0.001).max(1e-12).powi(2);
         work.contacts
             .solve(self.pivots, self.iterations, self.tolerance, damping)?;
@@ -327,12 +334,12 @@ impl Scratch {
             }
             self.solve_step(damping);
             let max = self.step.iter().copied().map(norm).fold(0., f64::max);
-            if max < 1e-12 || !max.is_finite() {
+            if max < MIN_STEP_RAD || !max.is_finite() {
                 break;
             }
-            let mut factor = (0.5 / max).min(1.);
+            let mut factor = (MAX_STEP_RAD / max).min(1.);
             let mut accepted = false;
-            for _ in 0..10 {
+            for _ in 0..MAX_LINE_SEARCH_TRIALS {
                 for (i, &v) in self.step.iter().enumerate() {
                     let angle = norm(v);
                     self.trial[i] = if angle > 0. {
@@ -371,6 +378,8 @@ impl Scratch {
             .iter()
             .map(|a| dot(a.residual, a.residual))
             .sum();
+        // rr is squared. Stop at 1e-10 of the initial residual norm
+        // or after one iteration per XYZ constraint component.
         let limit = rr * 1e-20;
         for _ in 0..3 * self.system.states.len() {
             self.gradient.fill(ZERO);

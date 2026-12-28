@@ -31,9 +31,10 @@ fn moving_a_twist_across_its_limb_is_independent_of_target_order() {
                 .collect(),
         )
         .unwrap();
-        for rotation in 0..4 {
+        let count = targets.len();
+        for rotation in 0..count {
             let target = Skeleton::new(targets.to_vec()).unwrap();
-            let index = |original: usize| (original + 4 - rotation) % 4;
+            let index = |original: usize| (original + count - rotation) % count;
             let mode = Twists::Nearest {
                 same_name_within: 0.03,
             };
@@ -49,6 +50,7 @@ fn moving_a_twist_across_its_limb_is_independent_of_target_order() {
                         candidates.sort_unstable();
                         Outcome::Ambiguous { candidates, reason }
                     }
+                    // Within 3 cm of the namesake at step 32 on this 1/128 m grid.
                     29..=35 => Outcome::Matched {
                         target: index(1),
                         reason: Reason::NearbyTwist,

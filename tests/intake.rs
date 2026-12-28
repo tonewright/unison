@@ -2,18 +2,16 @@
 use Role::{Body, Strand, Unknown};
 use unison::{
     Bone, Choice, Gap, Reason, Rest, Skeleton,
-    chains::{Comparison, Evidence, Kind, Limits, Mapping, Review, Role},
+    chains::{Comparison, Evidence, Kind, Mapping, Review, Role},
     intake::*,
 };
+
+mod support;
 
 const RULES: Rules = Rules {
     radius: 0.03,
     min_drop: 0.5,
-    weights: Limits {
-        min_mass: 1e-9,
-        fork_mass: 1e-6,
-        max_shared: 0.5,
-    },
+    weights: support::LIMITS,
 };
 const NECK: Row = ("neck", None, 0., 1., Body(0));
 const HEAD: Row = ("head", Some(0), 0., 1.25, Body(0));
@@ -564,12 +562,15 @@ fn structural_paths_include_blended_targets_and_all_longest_tips() {
 
 #[test]
 fn indexed_proximity_agrees_with_a_full_three_dimensional_scan() {
-    let grid = |tag: &str, n: usize| {
-        let bones = (0..n)
+    const SIDE: usize = 7;
+    const COUNT: usize = SIDE.pow(3);
+    // Center both grids on zero. Binary fractions keep exact distance ties.
+    let grid = |tag: &str, spacing: f64| {
+        let bones = (0..COUNT)
             .map(|i| {
                 let head = std::array::from_fn(|axis| {
-                    let j = (i / [1, 7, 49][axis]) % 7;
-                    (j as f64 - 3.) / if tag == "target" { 16. } else { 32. }
+                    let j = (i / [1, SIDE, SIDE * SIDE][axis]) % SIDE;
+                    (j as f64 - (SIDE / 2) as f64) * spacing
                 });
                 Bone {
                     rest: Some(Rest { head, basis: None }),
@@ -579,15 +580,15 @@ fn indexed_proximity_agrees_with_a_full_three_dimensional_scan() {
             .collect();
         Skeleton::new(bones).unwrap()
     };
-    let target = grid("target", 343);
-    let source = grid("source", 343);
+    let target = grid("target", 1. / 16.);
+    let source = grid("source", 1. / 32.);
     let rows = vec![
         Evidence {
             role: Body(0),
             mass: 1.,
             shared: 0.
         };
-        343
+        COUNT
     ];
     for radius in [0., 1. / 32., 0.06, 1.] {
         let intake = Intake::new(&target, &rows, Rules { radius, ..RULES }).unwrap();
@@ -785,6 +786,7 @@ fn overtone_straight_strand_and_fallback_grid() {
     let plain = [NECK, HEAD];
     for step in -50i32..=50 {
         let d = f64::from(step) / 256.;
+        // 7/256 m falls inside the 3 cm radius, 8/256 m outside.
         let close = step.abs() <= 7;
         let twist = [
             NECK,

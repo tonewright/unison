@@ -2,6 +2,8 @@
 //! Runtime parsing never scans the template or interprets a user expression.
 use super::ProfileError;
 
+const MAX_INDEX_DIGITS: usize = u32::MAX.ilog10() as usize + 1;
+
 #[derive(Clone, Debug)]
 pub(super) struct Spelling {
     pub before: String,
@@ -49,7 +51,7 @@ fn parts(text: &str, name: &str, side: Option<&str>) -> Result<(Vec<Slot>, Strin
                     None => (key, 1),
                     Some((key, digits)) => {
                         let width = digits.parse::<usize>().map_err(|_| error())?;
-                        if !(1..=10).contains(&width) || digits != width.to_string() {
+                        if !(1..=MAX_INDEX_DIGITS).contains(&width) || digits != width.to_string() {
                             return Err(error());
                         }
                         (key, width)
@@ -108,12 +110,12 @@ pub(super) fn pattern(
     }
 }
 
-/// Read the entire run. An eleventh digit cannot fit the supported widths.
+/// Read the entire digit run, including any leading zeroes.
 pub(super) fn number(text: &str) -> Option<(u32, &str)> {
     let mut value = 0u32;
     let mut len = 0;
     for byte in text.bytes().take_while(u8::is_ascii_digit) {
-        if len == 10 {
+        if len == MAX_INDEX_DIGITS {
             return None;
         }
         value = value.checked_mul(10)?.checked_add(u32::from(byte - b'0'))?;

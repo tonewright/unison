@@ -157,7 +157,7 @@ fn every_small_rename_order_is_safe_and_complete() {
     // subset of source rows protected. Compare with repeated free-name scans.
     let labels = ["A", "B", "C", "D"];
     let pool = ["A", "B", "C", "D", "E"];
-    for perm in 0..120 {
+    for perm in 0..(5 * 4 * 3 * 2) {
         let mut code = perm;
         let mut available = pool.to_vec();
         let dest = std::array::from_fn::<_, 4, _>(|_| {
@@ -166,8 +166,8 @@ fn every_small_rename_order_is_safe_and_complete() {
             code /= n;
             next
         });
-        for mask in 0..16 {
-            let protected = (0..4).filter(|i| mask & (1 << i) != 0).collect();
+        for mask in 0..(1 << labels.len()) {
+            let protected = (0..labels.len()).filter(|i| mask & (1 << i) != 0).collect();
             let plan = plan(&labels, &dest, protected);
             let mut actual = labels;
             for &i in &plan.order {
@@ -177,7 +177,7 @@ fn every_small_rename_order_is_safe_and_complete() {
             }
             let mut expected = labels;
             while let Some(i) =
-                (0..4).find(|&i| mask & (1 << i) == 0 && !expected.contains(&dest[i]))
+                (0..labels.len()).find(|&i| mask & (1 << i) == 0 && !expected.contains(&dest[i]))
             {
                 expected[i] = dest[i];
             }

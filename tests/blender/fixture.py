@@ -6,7 +6,10 @@ from bisect import bisect_left
 import bpy
 from mathutils import Quaternion, Vector
 
-FRAMES = range(1, 482)
+# One bend cycle followed by nine full turns. Include the last endpoint.
+CYCLE_FRAMES = 48
+TURN_START = 1 + CYCLE_FRAMES
+FRAMES = range(1, TURN_START + 9 * CYCLE_FRAMES + 1)
 KEY_STEP = 8
 WHOLE = frozenset(FRAMES)
 # Exact dyadic sample times survive Blender's single-precision curve storage.
@@ -15,6 +18,8 @@ TIMES = tuple(
     tick / SAMPLES_PER_FRAME
     for tick in range(SAMPLES_PER_FRAME * FRAMES[0], SAMPLES_PER_FRAME * FRAMES[-1] + 1)
 )
+# Bake every other sample and keep the midpoints for independent checks.
+BAKE_STEP = 2 / SAMPLES_PER_FRAME
 BAKE_TIMES = TIMES[::2]
 HOLDOUT = frozenset(TIMES[1::2])
 BEND = "head"
@@ -22,6 +27,8 @@ SEGMENTS = 4
 RING_SIZE = 8
 SHORT_UPPER = 0.27
 SHORT_LOWER = 0.24
+# Quantize reach crossings to a binary fraction and leave enough space
+# between keys to survive Blender's curve updates. Both values are in frames.
 TRANSITION_TICK = 1 / 8192
 KEY_CLEARANCE = 0.01
 # The left elbow leads into the first bend. The right stays bent later.
@@ -95,7 +102,7 @@ def transition_times(centers):
         if t in HOLDOUT or not FRAMES[0] <= t <= FRAMES[-1]:
             return
         # Blender can merge nearby curve keys on update.
-        if abs(t - round(t * 4) / 4) <= KEY_CLEARANCE:
+        if abs(t - round(t / BAKE_STEP) * BAKE_STEP) <= KEY_CLEARANCE:
             return
         pos = bisect_left(extra, t - KEY_CLEARANCE)
         if pos == len(extra) or extra[pos] > t + KEY_CLEARANCE:
@@ -110,14 +117,15 @@ def transition_times(centers):
             insert(center + direction * offset / 64)
 
     # Easing affects the entire first and last authored intervals.
-    for i in range(1, KEY_STEP * 16, 2):
-        insert(FRAMES[0] + i / 16)
-        insert(FRAMES[-1] - i / 16)
+    subdivisions = 2 * SAMPLES_PER_FRAME
+    for i in range(1, KEY_STEP * subdivisions, 2):
+        insert(FRAMES[0] + i / subdivisions)
+        insert(FRAMES[-1] - i / subdivisions)
     # Copy Rotation eases in and out at the ends of each influence ramp.
     for peak in ELBOW_PEAK.values():
-        for i in range(1, 16, 2):
-            insert(peak - ELBOW_RAMP + i / 16)
-            insert(peak + ELBOW_RAMP - i / 16)
+        for i in range(1, subdivisions, 2):
+            insert(peak - ELBOW_RAMP + i / subdivisions)
+            insert(peak + ELBOW_RAMP - i / subdivisions)
     return extra
 
 
@@ -141,7 +149,7 @@ def place(rig, index):
     parent = empty(rig.name + " carrier")
     parent.scale = (-1.04 if rig.name == "Reach" else 1.04, 0.85, 1.07)
     for frame in FRAMES[::KEY_STEP]:
-        u = math.tau * (frame - 1) / 48 + index
+        u = math.tau * (frame - FRAMES[0]) / CYCLE_FRAMES + index
         parent.location = ((index - 1.5) * 2.3, 0.12 * math.cos(u), 0.05 * math.sin(u))
         parent.rotation_euler = (0.07 * math.cos(u), 0, 0.22 * math.sin(u))
         parent.keyframe_insert("location", frame=frame)
@@ -222,7 +230,7 @@ def bend_channels(rig):
     """Author identical local B-Bone controls on each rig's matching head."""
     pb = rig.pose.bones[BEND]
     for frame in FRAMES[::KEY_STEP]:
-        phase = math.tau * (frame - 1) / 48
+        phase = math.tau * (frame - FRAMES[0]) / CYCLE_FRAMES
         pb.bbone_curveinx = 0.055 * math.sin(phase)
         pb.bbone_curveoutz = 0.04 * math.sin(2 * phase)
         pb.bbone_rollout = 0.52 * math.sin(phase)
@@ -303,8 +311,8 @@ def skin(rig, color):
 def animate(rig):
     previous = {}
     for frame in FRAMES[::KEY_STEP]:
-        turning = frame > 49
-        u = math.tau * (frame - (49 if turning else 1)) / 48
+        turning = frame > TURN_START
+        u = math.tau * (frame - (TURN_START if turning else FRAMES[0])) / CYCLE_FRAMES
         for pb in rig.pose.bones:
             key = pb.name
             sign = -1 if key.endswith(".R") else 1
@@ -357,8 +365,11 @@ def constrain(rig):
     control = empty("Motion control")
     hips = local_constraint(rig, "hips", "COPY_LOCATION", control)
     chest = local_constraint(rig, "chest", "COPY_ROTATION", control)
-    for frame, weight in [(1, 0), (12.5, 0.35), (25.5, 1), (49, 0), (68.5, 1), (97, 0)]:
-        u = math.tau * (frame - 1) / 96
+    control_period = 2 * CYCLE_FRAMES
+    keys = [(FRAMES[0], 0), (12.5, 0.35), (25.5, 1), (TURN_START, 0),
+            (68.5, 1), (FRAMES[0] + control_period, 0)]
+    for frame, weight in keys:
+        u = math.tau * (frame - FRAMES[0]) / control_period
         control.location = (0.14 * math.sin(u), 0.09 * math.cos(u), 0.06)
         control.rotation_euler = (0.1, 0.45 * math.sin(u), -0.2 * math.cos(u))
         control.keyframe_insert("location", frame=frame)
@@ -454,7 +465,7 @@ def build():
     scene = bpy.context.scene
     scene.frame_start, scene.frame_end = FRAMES[0], FRAMES[-1]
     scene.timeline_markers.new("Bend and reach", frame=1)
-    scene.timeline_markers.new("Full turn and scale", frame=49)
+    scene.timeline_markers.new("Full turn and scale", frame=TURN_START)
     for index, name in enumerate(RIGS):
         skin(armature(index, name), COLORS[index])
     fork()

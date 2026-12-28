@@ -6,6 +6,12 @@ use std::hint::black_box;
 use support::median;
 use unison::{Bone, Matcher, Outcome, Reason, Skeleton, Twists};
 
+// Keep the total rows per batch fixed as rigs grow. Cheaper operations
+// get more rows to reduce the effect of timer resolution.
+const ANALYSIS_ROWS: u32 = 16_384;
+const PREVIEW_ROWS: u32 = 131_072;
+const RENAME_ROWS: u32 = 8_192;
+
 fn rig(target: bool) -> Skeleton {
     Skeleton::new(
         (0..256)
@@ -15,6 +21,7 @@ fn rig(target: bool) -> Skeleton {
                     0 => "thigh.L".into(),
                     1 => "head".into(),
                     2 => "forearm twist 1.L".into(),
+                    // Keep the original workload of 70 local hair labels.
                     3..=72 => format!("hair {i}.1"),
                     _ => format!("joint {i}"),
                 })
@@ -47,7 +54,7 @@ fn profiled(n: u32) {
     };
     let a = rig("J");
     let b = dst.analyze_owned(rig("Bone"));
-    let setup = median(16384 / n, || {
+    let setup = median(ANALYSIS_ROWS / n, || {
         black_box(src.analyze(black_box(&a)));
     });
     let named = src.analyze_owned(a);
@@ -66,7 +73,7 @@ fn profiled(n: u32) {
             }
         );
     }
-    let cached = median(131072 / n, || {
+    let cached = median(PREVIEW_ROWS / n, || {
         black_box(preview());
     });
     println!("{n} numbered aliases, source analysis {setup:?}, cached preview {cached:?}");
@@ -89,7 +96,7 @@ fn mixed(n: u32) {
             .collect(),
     )
     .unwrap();
-    let setup = median(16384 / n, || {
+    let setup = median(ANALYSIS_ROWS / n, || {
         black_box(src.analyze(black_box(&rig)));
     });
     let named = src.analyze_owned(rig);
@@ -114,10 +121,10 @@ fn mixed(n: u32) {
     for (i, outcome) in preview().iter().enumerate() {
         assert_eq!(outcome.structural_target(), (i % 4 == 0).then_some(i));
     }
-    let cached = median(131072 / n, || {
+    let cached = median(PREVIEW_ROWS / n, || {
         black_box(preview());
     });
-    let edits = median(8192 / n, || {
+    let edits = median(RENAME_ROWS / n, || {
         black_box(rename());
     });
     println!(

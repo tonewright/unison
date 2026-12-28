@@ -12,16 +12,14 @@ use std::{
 };
 use unison::{
     Bone, Rest, Skeleton,
-    chains::{Chains, Evidence, Kind, Limits, Mode, Role},
+    chains::{Chains, Evidence, Kind, Mode, Role},
     intake::{Intake, Rules},
     pose::{self, Binding, Fit, Limb, Plan, ReachStatus, Workspace},
 };
 
-const LIMITS: Limits = Limits {
-    min_mass: 1e-9,
-    fork_mass: 1e-6,
-    max_shared: 0.5,
-};
+mod support;
+use support::LIMITS;
+
 const LIMB_COUNT: usize = 4;
 const RECEIVERS: [&str; 3] = ["Direct", "Reach", "Short"];
 
@@ -242,7 +240,7 @@ fn check_overlap(dir: &Path) {
         dir,
         "Follow",
         |now, work| plan.pose_into(now, work),
-        &[Affine::IDENTITY; 5],
+        &[Affine::IDENTITY; 1 + 2 * 2], // A shared stem and two branch-tip pairs.
         &frames,
         0,
     );
@@ -267,6 +265,7 @@ fn check_overlap(dir: &Path) {
             .unwrap()
     };
     let fk = Plan::new(source, rig, &drivers, &[]).unwrap();
+    // Solve to one micrometre within 24 updates before Blender rounds the pose.
     let contacts = pose::ContactPlan::new(
         fk,
         local(a.root),
@@ -283,7 +282,7 @@ fn check_overlap(dir: &Path) {
             let points = goals.map(|(i, p)| Some(now[i].unwrap().apply(p)));
             contacts.pose_into(now, &points, work)
         },
-        &[Affine::IDENTITY; 7],
+        &[Affine::IDENTITY; 1 + 2 * 3], // Each branch adds a hinge.
         &frames,
         0,
     );
@@ -307,6 +306,7 @@ fn replay(
         let start = Instant::now();
         let out = evaluate(deltas, &mut work).unwrap_or_else(|e| panic!("{rig} frame {time}: {e}"));
         elapsed += start.elapsed();
+        assert_eq!(out.len(), transforms.len(), "{rig} at frame {time}");
         // Keep the receiver's original TSV order, including reversed parents.
         write!(output, "{time}").unwrap();
         for (motion, rest) in out.iter().zip(transforms) {
@@ -366,6 +366,7 @@ fn check_inheritance(dir: &Path) {
         let delta = read_matrix(fields.next().unwrap());
         assert!(matches!(bone, "arm.L" | "elbow.L") && cases.insert((bone, mode)));
         let expected = match mode {
+            // The geometric mean preserves the volume of the fixture's chest scale.
             "AVERAGE" => Some((1.4_f64 * 0.8 * 1.12).cbrt()),
             "NONE" => Some(1.),
             "NONE_LEGACY" if bone == "arm.L" => Some(1.),
@@ -383,7 +384,7 @@ fn check_inheritance(dir: &Path) {
             assert_eq!(result, Err(pose::Error::Frame(0)), "{bone} {mode}");
         }
     }
-    assert_eq!(cases.len(), 12);
+    assert_eq!(cases.len(), 2 * 6); // Two bones in all six inheritance modes.
 }
 
 fn scene_dir(label: &str) -> std::path::PathBuf {
@@ -419,7 +420,7 @@ fn blender_naming_round_trip() {
     let matches = Matcher::from_named(&target)
         .correspond_named(&source, &[], Twists::Defer)
         .unwrap();
-    assert_eq!(matches.len(), 21);
+    assert_eq!(matches.len(), 5 + 2 * 8); // Five central bones and eight per side.
     for (i, outcome) in matches.iter().enumerate() {
         let row = &source.rows()[i];
         let expected = if row.blocked() {

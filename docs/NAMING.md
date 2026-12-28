@@ -23,12 +23,23 @@ name = "Bicep"
 aliases = ["Arm"]
 ```
 
-With the `toml` feature, the application reads the file into a string and
-supplies the base definition explicitly.
+Enable Unison’s `toml` feature to read author profiles. This example lets
+the application opt in with its own Cargo feature.
+
+```toml
+[features]
+toml = ["unison/toml"]
+```
+
+Build with `cargo build --features toml`. Read the file into a string in
+the application and pass the text to `load_project`. Supply the base
+definition explicitly so the same project file resolves the same way.
 
 ```rust
-# #[cfg(feature = "toml")]
-fn load_project(text: &str) -> Result<unison::naming::CompiledProfile, Box<dyn std::error::Error>> {
+#[cfg(feature = "toml")]
+fn load_project(
+    text: &str,
+) -> Result<unison::naming::CompiledProfile, Box<dyn std::error::Error>> {
     use unison::naming::{NamingProfile, profiles};
     let project = NamingProfile::from_toml(text)?;
     let parent = profiles::default().definition();

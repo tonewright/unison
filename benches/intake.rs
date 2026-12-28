@@ -14,6 +14,7 @@ fn rig(n: usize, axis: usize, tag: &str) -> Skeleton {
         (0..n)
             .map(|i| {
                 let mut head = [0.; 3];
+                // Sub-centimetre spacing puts several neighbours inside the search radius.
                 head[axis] = i as f64 / 128.;
                 Bone {
                     rest: Some(Rest { head, basis: None }),

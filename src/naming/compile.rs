@@ -1,14 +1,27 @@
-use super::NameReview;
 use super::{BoneIdentity, BoneRole, BoneRule, NameEvidence, NameResolution, NamingProfile, Side};
 use super::{
     ChainAddress, ChainNumbers, ChainRule,
     template::{LocalPattern, Spelling, number, padded, pattern},
 };
+use super::{Formats, NameReview};
 use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},
     fmt,
 };
+
+impl Formats {
+    fn template(&self, sided: bool, numbered: bool) -> &str {
+        match (sided, numbered) {
+            (false, false) => &self.center,
+            (true, false) => &self.sided,
+            (false, true) => &self.center_numbered,
+            (true, true) => &self.numbered,
+        }
+        .as_deref()
+        .expect("resolved default format")
+    }
+}
 
 /// Definition or inheritance error. Rule failures include the declaration key.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -177,15 +190,12 @@ impl CompiledProfile {
             .iter()
             .map(|s| this.fold(s).into_owned())
             .collect();
-        let formats = [
-            &p.format.center,
-            &p.format.sided,
-            &p.format.center_numbered,
-            &p.format.numbered,
-        ]
-        .map(|field| field.clone().expect("default format"));
-        for (i, text) in formats.iter().enumerate() {
-            pattern(text, "x", (i % 2 == 1).then_some(left.as_str()), i >= 2, 0)?;
+        let formats = p.format.clone();
+        for numbered in [false, true] {
+            for side in [None, Some(left.as_str())] {
+                let text = formats.template(side.is_some(), numbered);
+                pattern(text, "x", side, numbered, 0)?;
+            }
         }
         let sides = [
             (Some(Side::Left), Some(left.to_owned())),
@@ -243,7 +253,7 @@ impl CompiledProfile {
         &mut self,
         key: &str,
         rule: &BoneRule,
-        formats: &[String; 4],
+        formats: &Formats,
         sides: &[(Option<Side>, Option<String>)],
         helper: Option<BoneRole>,
     ) -> Result<(), ProfileError> {
@@ -277,8 +287,8 @@ impl CompiledProfile {
         }
         let text = rule
             .pattern
-            .as_ref()
-            .unwrap_or(&formats[rule.sided as usize + 2 * rule.numbered as usize]);
+            .as_deref()
+            .unwrap_or_else(|| formats.template(rule.sided, rule.numbered));
         let variants = if rule.sided {
             sides
         } else {

@@ -41,6 +41,7 @@ def metadata(source):
     if root["publish"] != [] or root["license"] != "GPL-3.0-or-later":
         raise SystemExit("Review publication settings and licensing.")
     url, _, revision = (math["source"] or "").partition("#")
+    # Require the full 40-digit Git object ID so Cargo resolves the exact pin.
     if len(revision) != 40 or url != f"git+https://github.com/tonewright/contour?rev={revision}":
         raise SystemExit("Expected contour-math pinned to its resolved Git revision.")
     print(f"Checking Unison {root['version']} with contour-math {revision}", flush=True)

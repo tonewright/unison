@@ -2,11 +2,9 @@
 use Role::*;
 use unison::{Bone, Skeleton, chains::*};
 
-const LIMITS: Limits = Limits {
-    min_mass: 1e-9,
-    fork_mass: 1e-6,
-    max_shared: 0.5,
-};
+mod support;
+use support::LIMITS;
+
 fn row(role: Role, mass: f64, shared: f64) -> Evidence {
     Evidence { role, mass, shared }
 }
@@ -126,6 +124,7 @@ fn deep_weighted_path_needs_no_recursion() {
     let mut rows = vec![row(Unknown, 1., 0.); parents.len()];
     *rows.last_mut().unwrap() = row(Body(0), 1., 0.);
     let chains = Chains::analyze(&rig, &rows, LIMITS).unwrap();
-    assert_eq!(chains.groups()[0].mass, 49_999.);
+    // The body root supports the strand but contributes no strand mass.
+    assert_eq!(chains.groups()[0].mass, (parents.len() - 1) as f64);
     assert_eq!(chains.groups().len(), 1);
 }

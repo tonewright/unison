@@ -2,11 +2,9 @@
 use Role::*;
 use unison::{Bone, Rest, Skeleton, chains::*};
 
-const LIMITS: Limits = Limits {
-    min_mass: 1e-9,
-    fork_mass: 1e-6,
-    max_shared: 0.5,
-};
+mod support;
+use support::LIMITS;
+
 const INTAKE: Mode = Mode::Intake { min_drop: 0.5 };
 const HAIR: Role = Strand(Kind::Hair);
 
@@ -138,7 +136,7 @@ fn zero_length_multijoint_groups_are_not_singletons() {
 }
 
 // Slow independent oracle for five-joint trees. Enumerate root-to-leaf
-// paths explicitly and compare integer distances using a common denominator.
+// paths explicitly. Compare depth/longest to step/8 by cross multiplication.
 fn oracle(dst: &[Row], step: i32) -> Vec<usize> {
     let longest = dst.iter().map(|r| r.1).max().unwrap();
     let mut ids = Vec::new();
@@ -164,7 +162,10 @@ fn oracle(dst: &[Row], step: i32) -> Vec<usize> {
 fn exhaustive_small_trees_agree_with_explicit_paths() {
     let src = line(8);
     let mut count = 0;
-    for mut code in 0..24 * 81 {
+    // Each new joint chooses one earlier parent and a length of 0, 1 or 2.
+    const TREES: usize = 2 * 3 * 4;
+    const LENGTH_SETS: usize = 3usize.pow(4);
+    for mut code in 0..TREES * LENGTH_SETS {
         let mut dst = vec![(0, 0)];
         for i in 1..=4 {
             let parent = 1 + code % i;
@@ -189,7 +190,8 @@ fn exhaustive_small_trees_agree_with_explicit_paths() {
             count += 1;
         }
     }
-    assert_eq!(count, 17280);
+    // Skip the all-zero lengths. Each other tree checks nine source joints.
+    assert_eq!(count, TREES * (LENGTH_SETS - 1) * 9);
 }
 
 #[test]
@@ -225,7 +227,8 @@ fn pinned_comparison_grid_uses_complete_path_lengths() {
             }
         }
     }
-    assert_eq!(checks, 3402);
+    // Four independent lengths, two source rigs and three matching policies.
+    assert_eq!(checks, 3usize.pow(4) * (9 + 5) * 3);
 }
 
 #[test]

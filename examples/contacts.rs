@@ -32,17 +32,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect::<Option<Vec<_>>>()
         .ok_or("review unresolved drivers before solving contacts")?;
     let fk = Plan::new(&source, &target, &bindings, &[])?;
-    let plan = ContactPlan::new(fk, 0, &[2, 4], 1e-6, 24)?;
+    let hands = [2, 4]; // Left and right hand indices in the source.
+    // Aim for one micrometre of error with at most 24 updates per frame.
+    let plan = ContactPlan::new(fk, 0, &hands, 1e-6, 24)?;
     let mut work = Workspace::default();
 
     // Replace these identity deltas with the evaluated target pose per frame.
-    let now = [Some(Affine::IDENTITY); 5];
+    let now = vec![Some(Affine::IDENTITY); target.bones().len()];
     let left = Some([0.3, 0.24, 0.32]);
     let right = Some([-0.3, 0.24, 0.32]);
     for goals in [[left, right], [left, None]] {
         plan.pose_into(&now, &goals, &mut work)?;
         let reports = work.contacts();
-        for (i, joint) in [2, 4].into_iter().enumerate() {
+        for (i, joint) in hands.into_iter().enumerate() {
             assert_eq!(reports[i].is_some(), goals[i].is_some());
             if let Some(report) = reports[i] {
                 assert!(report.reached, "contact {i} missed by {} m", report.error);

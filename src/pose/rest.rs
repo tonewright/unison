@@ -9,6 +9,9 @@ use crate::names;
 use contour_math::{IDENTITY3, Mat3, fitted, mat_mul};
 use std::collections::HashMap;
 
+// Nearly coincident rest heads give an unstable direction for fitting a turn.
+const MIN_DIRECTION_LENGTH_M: f64 = 1e-5;
+
 /// How to place a source in the target rest pose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fit {
@@ -172,8 +175,11 @@ impl Rig<'_> {
             Ok(())
         };
         if roots.is_empty() {
+            // Without shoulder or hip anchors, omit the lowest quarter of
+            // the matched span so near-floor points do not drive the fit.
+            let cutoff = 0.25 * (high - low);
             for (i, p) in self.points.iter().enumerate() {
-                if self.dest[i].is_some() && p[2] - low > 0.25 * (high - low) {
+                if self.dest[i].is_some() && p[2] - low > cutoff {
                     sample(i)?;
                 }
             }
@@ -231,7 +237,7 @@ impl Rig<'_> {
                 if !u.is_finite() || !v.is_finite() {
                     return Err(Error::Geometry(j));
                 }
-                if u > 1e-5 && v > 1e-5 {
+                if u > MIN_DIRECTION_LENGTH_M && v > MIN_DIRECTION_LENGTH_M {
                     given.push(a);
                     aimed.push(b);
                 }
@@ -296,8 +302,9 @@ impl Rig<'_> {
             .values()
             .filter_map(|&[a, b]| a.zip(b))
             .filter(|&(l, r)| {
-                norm(sub(self.points[l], self.points[r])) > 1e-5
-                    && norm(sub(self.dest[l].unwrap(), self.dest[r].unwrap())) > 1e-5
+                norm(sub(self.points[l], self.points[r])) > MIN_DIRECTION_LENGTH_M
+                    && norm(sub(self.dest[l].unwrap(), self.dest[r].unwrap()))
+                        > MIN_DIRECTION_LENGTH_M
             });
         let pair = valid.next()?;
         valid.next().is_none().then_some(pair)
