@@ -54,15 +54,16 @@ A delta maps absolute rest points into the current model space. Given
 absolute joint frames, compute `posed.then_after(&rest.inverse()?)`.
 Singular rest frames cannot be inverted. Local transforms must be composed
 up their hierarchy before this step. Convert both rigs to the same axes
-and units. Referenced input deltas must be finite proper rotations with
-positive uniform scale and finite translation. Shear, reflections and
-anisotropic animation scales are unsupported. For borderline floating-point
-errors, Unison estimates uniform scale from the mean length of all three
-columns. It screens their normalized lengths and pairwise dot products.
-Borderline cases must be within `1e-5` per column of the nearest proper
-rotation in Euclidean norm. This keeps the acceptance decision independent
-of which axis carries the largest rounding error. A missing driver follows
-the parent transform, or identity at a root.
+and units. Referenced input deltas must combine a proper rotation, a
+uniform scale greater than `1e-12` and a finite translation. Unison rejects
+shear, reflections and nonuniform animation scales.
+
+To allow for floating-point error, Unison estimates scale from the mean
+length of the three matrix columns. It checks their normalized lengths
+and pairwise dot products. Borderline cases must be within `1e-5` per
+column of the nearest proper rotation in Euclidean norm.
+This check treats all three axes equally. A missing driver follows the
+parent transform, or identity at a root.
 
 Each matched joint turns around its own carried pivot. Structural matches
 skip intervening helpers when carrying a joint. Chain links, helpers and

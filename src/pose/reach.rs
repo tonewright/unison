@@ -102,6 +102,9 @@ pub(super) fn compile(
     Ok(goals)
 }
 
+// Treat collapsed links as degenerate before solving the triangle.
+const MIN_LINK_LENGTH_M: f64 = 1e-12;
+
 type Solution = (ReachStatus, Option<(Quat, Quat)>);
 
 impl Goal {
@@ -133,7 +136,7 @@ impl Goal {
             if !(first + second).is_finite() {
                 return Err(Error::Geometry(self.limb.root));
             }
-            if first.min(second) <= 1e-12 {
+            if first.min(second) <= MIN_LINK_LENGTH_M {
                 return Ok((Degenerate, None));
             }
             let ratio = max / (first + second);
@@ -151,7 +154,7 @@ impl Goal {
         let Some(axis) = unit(toward) else {
             return Ok((Degenerate, None));
         };
-        if upper.min(lower) <= 1e-12 {
+        if upper.min(lower) <= MIN_LINK_LENGTH_M {
             return Ok((Degenerate, None));
         }
         let min = (upper - lower).abs();

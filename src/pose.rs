@@ -568,7 +568,9 @@ impl Motion {
         let columns = [0, 1, 2].map(|i| column(&a.m, i));
         let lengths = columns.map(norm);
         let size = lengths.iter().sum::<f64>() / 3.;
-        if !size.is_finite() || size <= 1e-12 {
+        // Reject nearly collapsed transforms before dividing by their scale.
+        const MIN_UNIFORM_SCALE: f64 = 1e-12;
+        if !size.is_finite() || size <= MIN_UNIFORM_SCALE {
             return None;
         }
         let [x, y, z] = columns.map(|v| scale(v, 1. / size));
@@ -577,7 +579,7 @@ impl Motion {
         }
         // Screen all axes symmetrically. Only borderline inputs need
         // the nearest proper rotation and a per-column residual check.
-        const TOL: f64 = 1e-5;
+        const COLUMN_TOLERANCE: f64 = 1e-5;
         let error = (dot(x, x) - 1.)
             .abs()
             .max((dot(y, y) - 1.).abs())
@@ -585,14 +587,16 @@ impl Motion {
             .max(dot(x, y).abs())
             .max(dot(y, z).abs())
             .max(dot(z, x).abs());
-        if error > 3. * TOL {
+        // A column error of at most t changes each dot product by at
+        // most 2t + t². Three times t is a conservative rejection bound.
+        if error > 3. * COLUMN_TOLERANCE {
             return None;
         }
         let normalized = contour_math::transpose(&[x, y, z]);
-        let q = if error > TOL {
+        let q = if error > COLUMN_TOLERANCE {
             let turn = contour_math::nearest(&normalized)?;
             for (i, v) in [x, y, z].into_iter().enumerate() {
-                if norm(sub(v, column(&turn, i))) > TOL {
+                if norm(sub(v, column(&turn, i))) > COLUMN_TOLERANCE {
                     return None;
                 }
             }
