@@ -1,6 +1,6 @@
 # Contributing to Unison
 
-Read the [shared guide](CLAUDE.md), [code of conduct](CODE_OF_CONDUCT.md)
+Read the [shared guide](CLAUDE.md), [code of conduct](https://github.com/tonewright/.github/blob/main/CODE_OF_CONDUCT.md)
 and [library boundaries](docs/BOUNDARIES.md). Report sensitive problems
 [privately](SECURITY.md).
 

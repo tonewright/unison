@@ -119,7 +119,7 @@ Measured with the v0.2.0 code on one Core i9-13900KF thread using Rust 1.95.0 on
 
 ## Project
 
-[Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md) ·
+[Contributing](CONTRIBUTING.md) · [Code of conduct](https://github.com/tonewright/.github/blob/main/CODE_OF_CONDUCT.md) · [Security](SECURITY.md) ·
 [License](LICENSE) · [Agent guide](AGENTS.md)
 
 [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Releases](RELEASING.md) ·
