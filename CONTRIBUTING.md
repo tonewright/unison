@@ -9,6 +9,10 @@ the expected and observed rows or transforms, units and relevant options.
 Use synthetic inputs throughout. For a change to an imported rule, check
 the [reference comparisons](docs/PROVENANCE.md) and explain any differences.
 
+For a matching issue, include the revision, Rust version and platform. Give synthetic rows in order
+with parent indices, rest coordinates, units and options. For motion, specify the frame and
+transform direction. Identify the affected indices and the error or numerical difference.
+
 ## Verification
 
 Use rustup and Python 3.10 or later. The [toolchain file](rust-toolchain.toml)
